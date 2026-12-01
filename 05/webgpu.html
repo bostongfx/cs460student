@@ -1,0 +1,62 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebGPU Capybara</title>
+
+    <script src="https://cdn.babylonjs.com/babylon.js"></script>
+    <script src="https://cdn.babylonjs.com/loaders/babylon.glTF2FileLoader.min.js"></script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+        }
+
+        canvas {
+            width: 100vw;
+            height: 100vh;
+            display: block;
+        }
+    </style>
+</head>
+
+<body>
+
+    <canvas id="renderCanvas"></canvas>
+
+    <script type="module">
+
+        // Get canvas
+        const canvas = document.getElementById("renderCanvas");
+
+        // Initialize WebGPU engine
+        let engine = new BABYLON.WebGPUEngine(canvas, {
+            antialiasing: true
+        });
+
+        await engine.initAsync();
+
+        // Create scene
+        const scene = new BABYLON.Scene(engine);
+
+        // Load original PolyCam scan
+        await BABYLON.SceneLoader.AppendAsync('', 'poly.glb', scene);
+
+        // Create camera and lighting
+        scene.createDefaultCameraOrLight(true, true, true);
+        scene.activeCamera.attachControl(canvas, true);
+
+        // Render scene
+        engine.runRenderLoop(() => scene.render());
+
+        // Handle window resizing
+        addEventListener('resize', () => engine.resize());
+
+    </script>
+
+</body>
+</html>
