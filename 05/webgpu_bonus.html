@@ -1,0 +1,269 @@
+
+
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebGPU Capybara Bonus</title>
+
+    <script src="https://cdn.babylonjs.com/babylon.js"></script>
+    <script src="https://cdn.babylonjs.com/loaders/babylon.glTF2FileLoader.min.js"></script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+        }
+
+        canvas {
+            width: 100vw;
+            height: 100vh;
+            display: block;
+        }
+    </style>
+</head>
+
+<body>
+
+    <canvas id="renderCanvas"></canvas>
+
+    <script type="module">
+
+        import { Pane } from
+            'https://cdn.jsdelivr.net/npm/tweakpane@4.0.5/dist/tweakpane.min.js';
+
+        // Get canvas
+        const canvas = document.getElementById("renderCanvas");
+
+        // Initialize WebGPU
+        let engine = new BABYLON.WebGPUEngine(canvas, {
+            antialiasing: true
+        });
+
+        await engine.initAsync();
+
+        // Create scene
+        const scene = new BABYLON.Scene(engine);
+
+        scene.clearColor = new BABYLON.Color4(0.1, 0.1, 0.1, 1);
+
+        // Load edited Blender model
+        await BABYLON.SceneLoader.AppendAsync('', 'capybara.glb', scene);
+
+        // Get loaded meshes
+        const meshes = scene.meshes.filter(mesh =>
+            mesh.getTotalVertices() > 0
+        );
+
+        // Environment lighting
+        scene.environmentTexture =
+            BABYLON.CubeTexture.CreateFromPrefilteredData(
+                "https://assets.babylonjs.com/environments/environmentSpecular.env",
+                scene
+            );
+
+        // Create PBR material
+        const material = new BABYLON.PBRMaterial("capybaraMaterial", scene);
+
+        material.clearCoat.isEnabled = true;
+        material.iridescence.isEnabled = true;
+
+        // Apply material
+        meshes.forEach(mesh => {
+            mesh.material = material;
+        });
+
+        // Material settings
+        const settings = {
+            preset: 'Gold',
+            color: '#FFD700',
+            metallic: 1.0,
+            roughness: 0.2,
+            clearCoat: 0.0,
+            iridescence: 0.0,
+            environmentIntensity: 1.0
+        };
+
+        // Material presets
+        const presets = {
+
+            'Gold': {
+                color: '#FFD700',
+                metallic: 1.0,
+                roughness: 0.2,
+                clearCoat: 0.0,
+                iridescence: 0.0
+            },
+
+            'Chrome': {
+                color: '#D9D9D9',
+                metallic: 1.0,
+                roughness: 0.05,
+                clearCoat: 0.0,
+                iridescence: 0.0
+            },
+
+            'Clay': {
+                color: '#B96D45',
+                metallic: 0.0,
+                roughness: 0.95,
+                clearCoat: 0.0,
+                iridescence: 0.0
+            },
+
+            'Ceramic': {
+                color: '#FFFFFF',
+                metallic: 0.0,
+                roughness: 0.15,
+                clearCoat: 1.0,
+                iridescence: 0.0
+            },
+
+            'Iridescent': {
+                color: '#BBAAFF',
+                metallic: 1.0,
+                roughness: 0.2,
+                clearCoat: 0.5,
+                iridescence: 1.0
+            },
+
+            'Pink Plastic': {
+                color: '#FF8FBC',
+                metallic: 0.0,
+                roughness: 0.3,
+                clearCoat: 0.5,
+                iridescence: 0.0
+            }
+        };
+
+        // Update PBR material
+        function updateMaterial() {
+
+            material.albedoColor =
+                BABYLON.Color3.FromHexString(settings.color).toLinearSpace();
+
+            material.metallic = settings.metallic;
+            material.roughness = settings.roughness;
+
+            material.clearCoat.intensity =
+                settings.clearCoat;
+
+            material.clearCoat.roughness = 0.1;
+
+            material.iridescence.intensity =
+                settings.iridescence;
+
+            scene.environmentIntensity =
+                settings.environmentIntensity;
+        }
+
+        // Initialize material
+        updateMaterial();
+
+        // Create Tweakpane
+        const pane = new Pane({
+            title: 'Capybara PBR Materials'
+        });
+
+        const materialui = pane.addFolder({
+            title: 'Material Settings'
+        });
+
+        // Material preset dropdown
+        materialui.addBinding(settings, 'preset', {
+            label: 'Material',
+            options: {
+                Gold: 'Gold',
+                Chrome: 'Chrome',
+                Clay: 'Clay',
+                Ceramic: 'Ceramic',
+                Iridescent: 'Iridescent',
+                'Pink Plastic': 'Pink Plastic'
+            }
+        }).on('change', () => {
+
+            Object.assign(settings, presets[settings.preset]);
+
+            updateMaterial();
+            pane.refresh();
+
+        });
+
+        // Base color picker
+        materialui.addBinding(settings, 'color', {
+            label: 'Base Color',
+            view: 'color'
+        }).on('change', updateMaterial);
+
+        // Metallic slider
+        materialui.addBinding(settings, 'metallic', {
+            min: 0,
+            max: 1,
+            step: 0.01,
+            label: 'Metallic'
+        }).on('change', updateMaterial);
+
+        // Roughness slider
+        materialui.addBinding(settings, 'roughness', {
+            min: 0,
+            max: 1,
+            step: 0.01,
+            label: 'Roughness'
+        }).on('change', updateMaterial);
+
+        // Clear coat slider
+        materialui.addBinding(settings, 'clearCoat', {
+            min: 0,
+            max: 1,
+            step: 0.01,
+            label: 'Clear Coat'
+        }).on('change', updateMaterial);
+
+        // Iridescence slider
+        materialui.addBinding(settings, 'iridescence', {
+            min: 0,
+            max: 1,
+            step: 0.01,
+            label: 'Iridescence'
+        }).on('change', updateMaterial);
+
+        // Environment intensity slider
+        materialui.addBinding(settings, 'environmentIntensity', {
+            min: 0,
+            max: 3,
+            step: 0.01,
+            label: 'Environment'
+        }).on('change', updateMaterial);
+
+        // Reset button
+        materialui.addButton({
+            title: 'Reset Material'
+        }).on('click', () => {
+
+            settings.preset = 'Gold';
+            settings.environmentIntensity = 1.0;
+
+            Object.assign(settings, presets.Gold);
+
+            updateMaterial();
+            pane.refresh();
+
+        });
+
+        // Create camera and lighting
+        scene.createDefaultCameraOrLight(true, true, true);
+        scene.activeCamera.attachControl(canvas, true);
+
+        // Render loop
+        engine.runRenderLoop(() => scene.render());
+
+        // Handle window resizing
+        addEventListener('resize', () => engine.resize());
+
+    </script>
+
+</body>
+</html>
