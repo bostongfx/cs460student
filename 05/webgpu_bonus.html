@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>WebGPU PBR Bonus</title>
+    <meta charset="utf-8">
+    <style>
+      html, body {
+        background-color: #000;
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        overflow: hidden !important;
+        font-family: monospace;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        touch-action: none; /* let the camera controls handle touch instead of the page scrolling */
+      }
+
+      /* Panel of material presets and sliders in the top right corner */
+      #panel {
+        position: absolute;
+        top: 12px;
+        right: 12px;
+        width: 230px;
+        padding: 10px;
+        border-radius: 6px;
+        background: rgba(40, 41, 46, 0.9);
+        color: #bbbcc4;
+        font-size: 12px;
+      }
+      #panel h3 {
+        margin: 0 0 8px;
+        font-size: 12px;
+        color: #fff;
+      }
+      #presets {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 4px;
+      }
+      #presets button {
+        padding: 5px;
+        border: none;
+        border-radius: 3px;
+        background: #adafb8;
+        color: #000;
+        font-family: inherit;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      #presets button.active {
+        background: #fff;
+        outline: 2px solid #ff69b4;
+      }
+      #info {
+        margin: 8px 0;
+        min-height: 3em;
+        line-height: 1.4;
+      }
+      label {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        margin-top: 4px;
+      }
+      label input { flex: 1; }
+      label span { width: 3em; text-align: right; }
+    </style>
+
+    <script src="https://cdn.babylonjs.com/babylon.js"></script>
+    <script src="https://cdn.babylonjs.com/loaders/babylon.glTF2FileLoader.min.js"></script>
+  </head>
+  <body>
+    <canvas id="renderCanvas"></canvas>
+
+    <div id="panel">
+      <h3>PBR Material</h3>
+      <div id="presets"></div>
+      <div id="info"></div>
+      <label>metallic <input id="metallic" type="range" min="0" max="1" step="0.01"><span id="metallicValue"></span></label>
+      <label>roughness <input id="roughness" type="range" min="0" max="1" step="0.01"><span id="roughnessValue"></span></label>
+    </div>
+
+    <script type="module">
+      const canvas = document.getElementById('renderCanvas');
+
+      // WebGPU instead of WebGL (only works in browsers that support WebGPU)
+      let engine = new BABYLON.WebGPUEngine(canvas, { antialiasing: true });
+      await engine.initAsync();
+      const scene = new BABYLON.Scene(engine);
+
+      // Load the PolyCam scan, then add a camera and light that frame it
+      await BABYLON.SceneLoader.AppendAsync('', 'polycam.glb', scene);
+      scene.createDefaultCameraOrLight(true, true, true);
+      scene.activeCamera.attachControl(canvas, true);
+
+      // Slowly orbit the camera so the reflections move across the surface
+      scene.activeCamera.useAutoRotationBehavior = true;
+
+      // PBR materials reflect their surroundings, so give them an environment (and a skybox to see it)
+      scene.createDefaultEnvironment({ createGround: false, createSkybox: true, skyboxSize: 50 });
+
+      // Grab the loaded mesh: the glTF loader adds an empty __root__ node, so pick the one with vertices
+      const mesh = scene.meshes.find((m) => m.getTotalVertices() > 0);
+      const originalMaterial = mesh.material;
+
+      // The scan's own photo texture and normal map, reused by some of the presets
+      const scanTexture = originalMaterial.albedoTexture;
+      const scanNormals = originalMaterial.bumpTexture;
+
+      //
+      // MATERIAL PRESETS
+      // Each one builds a PBRMaterial that shows off a different Babylon.js PBR feature
+      //
+      const PRESETS = {
+        'Original': {
+          info: 'The material PolyCam exported: photo texture, normal map, no metal, fully rough.',
+          make: () => originalMaterial
+        },
+
+        'Gold': {
+          info: 'metallic 1 with a low roughness: a polished metal that tints its reflections gold.',
+          make: () => {
+            const m = new BABYLON.PBRMaterial('gold', scene);
+            m.albedoColor = new BABYLON.Color3(1.0, 0.766, 0.336);
+            m.metallic = 1;
+            m.roughness = 0.15;
+            m.bumpTexture = scanNormals;
+            return m;
+          }
+        },
+
+        'Clear coat': {
+          info: 'The scan texture under a glossy clearCoat layer, like varnish or car paint.',
+          make: () => {
+            const m = new BABYLON.PBRMaterial('clearcoat', scene);
+            m.albedoTexture = scanTexture;
+            m.metallic = 0;
+            m.roughness = 0.6;
+            m.clearCoat.isEnabled = true;
+            m.clearCoat.intensity = 1;
+            m.clearCoat.roughness = 0.05;
+            return m;
+          }
+        },
+
+        'Iridescent': {
+          info: 'iridescence: a thin film that shifts color with the viewing angle, like a soap bubble.',
+          make: () => {
+            const m = new BABYLON.PBRMaterial('iridescent', scene);
+            m.albedoColor = new BABYLON.Color3(0.05, 0.05, 0.08);
+            m.metallic = 1;
+            m.roughness = 0.1;
+            m.iridescence.isEnabled = true;
+            m.iridescence.intensity = 1;
+            m.iridescence.indexOfRefraction = 1.3;
+            m.iridescence.minimumThickness = 100;
+            m.iridescence.maximumThickness = 400;
+            return m;
+          }
+        },
+
+        'Glass': {
+          info: 'subSurface refraction: light bends through the mesh, tinted pink.',
+          make: () => {
+            const m = new BABYLON.PBRMaterial('glass', scene);
+            m.albedoColor = new BABYLON.Color3(0, 0, 0);
+            m.metallic = 0;
+            m.roughness = 0;
+            m.subSurface.isRefractionEnabled = true;
+            m.subSurface.refractionIntensity = 1;
+            m.subSurface.indexOfRefraction = 1.5;
+            m.subSurface.tintColor = new BABYLON.Color3(1.0, 0.71, 0.76);
+            return m;
+          }
+        },
+
+        'Velvet': {
+          info: 'sheen: soft light along the edges, like fabric or fuzz.',
+          make: () => {
+            const m = new BABYLON.PBRMaterial('velvet', scene);
+            m.albedoColor = new BABYLON.Color3(0.25, 0.02, 0.15);
+            m.metallic = 0;
+            m.roughness = 1;
+            m.bumpTexture = scanNormals;
+            m.sheen.isEnabled = true;
+            m.sheen.intensity = 1;
+            m.sheen.color = new BABYLON.Color3(1.0, 0.6, 0.85);
+            m.sheen.roughness = 0.3;
+            return m;
+          }
+        }
+      };
+
+      // Each preset's material is built once, the first time it's picked
+      const materials = {};
+
+      const presetsDiv = document.getElementById('presets');
+      const info = document.getElementById('info');
+      const metallicSlider = document.getElementById('metallic');
+      const roughnessSlider = document.getElementById('roughness');
+      const metallicValue = document.getElementById('metallicValue');
+      const roughnessValue = document.getElementById('roughnessValue');
+
+      function showSliderValues() {
+        metallicValue.textContent = Number(metallicSlider.value).toFixed(2);
+        roughnessValue.textContent = Number(roughnessSlider.value).toFixed(2);
+      }
+
+      function choosePreset(name) {
+        if (!materials[name]) materials[name] = PRESETS[name].make();
+        mesh.material = materials[name];
+
+        info.textContent = PRESETS[name].info;
+        for (const button of presetsDiv.children) {
+          button.classList.toggle('active', button.textContent === name);
+        }
+
+        // Move the sliders to this material's values (glTF materials may leave them unset, meaning 1)
+        metallicSlider.value = mesh.material.metallic ?? 1;
+        roughnessSlider.value = mesh.material.roughness ?? 1;
+        showSliderValues();
+      }
+
+      for (const name of Object.keys(PRESETS)) {
+        const button = document.createElement('button');
+        button.textContent = name;
+        button.onclick = () => choosePreset(name);
+        presetsDiv.appendChild(button);
+      }
+
+      // The sliders change whichever material is on the mesh right now
+      metallicSlider.oninput = () => {
+        mesh.material.metallic = Number(metallicSlider.value);
+        showSliderValues();
+      };
+      roughnessSlider.oninput = () => {
+        mesh.material.roughness = Number(roughnessSlider.value);
+        showSliderValues();
+      };
+
+      choosePreset('Gold');
+
+      engine.runRenderLoop(() => scene.render());
+      addEventListener('resize', () => engine.resize());
+    </script>
+  </body>
+</html>
