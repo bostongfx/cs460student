@@ -32,9 +32,13 @@
         import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
         import { AnaglyphEffect } from 'three/addons/effects/AnaglyphEffect.js';
         import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+        import { VertexNormalsHelper } from 'three/addons/helpers/VertexNormalsHelper.js';
         import { Pane } from 'https://cdn.jsdelivr.net/npm/tweakpane@4.0.5/dist/tweakpane.min.js';
 
         let scene, camera, renderer, controls, effect, stats;
+
+        const identityQuat = new THREE.Quaternion();
+        const rot180Quat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 
         window.onload = function () {
             scene = new THREE.Scene();
@@ -44,7 +48,7 @@
             const zNear = 0.1;
             const zFar = 10000;
             camera = new THREE.PerspectiveCamera(fov, ratio, zNear, zFar);
-            camera.position.set(0, 10, 10);
+            camera.position.set(0, 6, 18);
 
             renderer = new THREE.WebGLRenderer({ antialias: true });
             renderer.setSize(window.innerWidth, window.innerHeight);
@@ -61,12 +65,28 @@
             scene.add(light);
 
             controls = new OrbitControls(camera, renderer.domElement);
+            controls.target.set(0, 4, 0);
+            controls.update();
 
             stats = new Stats();
             document.body.appendChild(stats.domElement);
 
             window.SCENE = {
-                anaglyph: false
+                anaglyph: false,
+                poly: null,
+                poly_wireframe: false,
+                rotate_poly: false,
+                do_rotate_poly: function () {
+                    window.SCENE.rotate_poly = !window.SCENE.rotate_poly;
+                },
+                blender: null,
+                show_normals: false,
+                normal_material: false,
+                rotate_blender: false,
+                do_rotate_blender: function () {
+                    window.SCENE.rotate_blender = !window.SCENE.rotate_blender;
+                },
+                blender_helpers: []
             };
 
             const pane = new Pane();
@@ -80,9 +100,74 @@
 
             const loader = new GLTFLoader();
 
-            // loader.load('poly.glb', function (gltf) {
-            //     scene.add(gltf.scene);
-            // });
+            loader.load('poly.glb', function (gltf) {
+                const poly = gltf.scenes[0].children[0];
+                poly.scale.set(10, 10, 10);
+                poly.quaternion.identity();
+                poly.position.set(-7, 0, 0);
+
+                scene.add(gltf.scene);
+                window.SCENE.poly = poly;
+
+                const polyui = pane.addFolder({ title: 'PolyCam Mesh' });
+                polyui.addBinding(window.SCENE, 'poly_wireframe', { label: 'wireframe' }).on('change', function (ev) {
+                    poly.traverse(function (child) {
+                        if (child.isMesh && child.material) {
+                            const materials = Array.isArray(child.material) ? child.material : [child.material];
+                            materials.forEach(function (mat) {
+                                mat.wireframe = ev.value;
+                            });
+                        }
+                    });
+                });
+                polyui.addButton({ title: 'Rotate!' }).on('click', function () {
+                    window.SCENE.do_rotate_poly();
+                });
+            });
+
+            loader.load('blender.glb', function (gltf) {
+                const blender = gltf.scenes[0].children[0];
+                blender.scale.set(85, 85, 85);
+                blender.quaternion.identity();
+                blender.position.set(7, -2.55, 0);
+
+                scene.add(gltf.scene);
+                window.SCENE.blender = blender;
+
+                const normalMaterial = new THREE.MeshNormalMaterial();
+                blender.traverse(function (child) {
+                    if (child.isMesh) {
+                        child.userData.originalMaterial = child.material;
+                        const helper = new VertexNormalsHelper(child, 0.2, 0x0000ff);
+                        helper.visible = false;
+                        scene.add(helper);
+                        window.SCENE.blender_helpers.push(helper);
+                    }
+                });
+
+                const blenderui = pane.addFolder({ title: 'Blender Mesh' });
+                blenderui.addBinding(window.SCENE, 'show_normals', { label: 'Show normals!' }).on('change', function (ev) {
+                    window.SCENE.blender_helpers.forEach(function (helper) {
+                        helper.visible = ev.value;
+                    });
+                });
+                blenderui.addBinding(window.SCENE, 'normal_material', { label: 'Normal Material' }).on('change', function (ev) {
+                    blender.traverse(function (child) {
+                        if (child.isMesh) {
+                            if (ev.value) {
+                                child.material = Array.isArray(child.userData.originalMaterial)
+                                    ? child.userData.originalMaterial.map(function () { return normalMaterial; })
+                                    : normalMaterial;
+                            } else {
+                                child.material = child.userData.originalMaterial;
+                            }
+                        }
+                    });
+                });
+                blenderui.addButton({ title: 'Rotate!' }).on('click', function () {
+                    window.SCENE.do_rotate_blender();
+                });
+            });
 
             animate();
         };
@@ -91,6 +176,20 @@
             requestAnimationFrame(animate);
 
             controls.update();
+
+            if (window.SCENE.poly) {
+                const targetQuat = window.SCENE.rotate_poly ? rot180Quat : identityQuat;
+                window.SCENE.poly.quaternion.slerp(targetQuat, 0.01);
+            }
+
+            if (window.SCENE.blender) {
+                const targetQuat = window.SCENE.rotate_blender ? rot180Quat : identityQuat;
+                window.SCENE.blender.quaternion.slerp(targetQuat, 0.01);
+            }
+
+            window.SCENE.blender_helpers.forEach(function (helper) {
+                helper.update();
+            });
 
             if (window.SCENE.anaglyph) {
                 effect.render(scene, camera);
