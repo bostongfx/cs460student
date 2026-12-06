@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Assignment 5 — Bouquet AR</title>
+  <script src="https://aframe.io/releases/1.3.0/aframe.min.js"></script>
+  <script src="https://cs460.org/js/aframe-ar.js"></script>
+  <style>
+    body { margin: 0; overflow: hidden; }
+    #status { position: fixed; left: 12px; bottom: 12px; z-index: 10; padding: 10px; color: white; background: #000b; font: 14px system-ui; }
+    #color-control { position: fixed; top: 12px; left: 12px; z-index: 10; padding: 10px; color: white; background: #000b; font: 14px system-ui; }
+  </style>
+</head>
+<body>
+  <div id="color-control"><label><input id="flat-colors" type="checkbox" checked> Flat colors (ignore lighting)</label><br>
+    <label>Scene size <input id="scene-size" type="range" min="0.25" max="2" step="0.05" value="1"> <output id="size-value">100%</output></label>
+  </div>
+  <div id="status" role="status">Loading the Tinkercad design and DigitalRealm basket… Allow camera access when ready to test with a HIRO marker.</div>
+  <a-scene embedded arjs="sourceType: webcam; debugUIEnabled: false;"
+    gltf-model="dracoDecoderPath: https://www.gstatic.com/draco/versioned/decoders/1.5.7/;">
+    <a-marker preset="hiro">
+      <a-entity id="scene-size-group">
+        <a-entity id="composition">
+      <!-- Complete Tinkercad proposal design. -->
+      <a-entity id="tinker" position="0 0 0" rotation="0 0 0" scale="0.05 0.05 0.05"></a-entity>
+      <!-- DigitalRealm basket, converted from the supplied USDZ with Blender. -->
+      <a-entity id="realm" position="0 2 0" rotation="0 0 0" scale="1 1 1"></a-entity>
+        </a-entity>
+      </a-entity>
+    </a-marker>
+    <a-entity light="type: ambient; intensity: 0.85"></a-entity>
+    <a-entity light="type: directional; intensity: 0.6" position="1 3 2"></a-entity>
+    <a-entity camera></a-entity>
+  </a-scene>
+  <script>
+    const status = document.getElementById('status');
+    const flatColors = document.getElementById('flat-colors');
+    const tinkerMaterials = [];
+    let colorCount = 0;
+    let loaded = 0;
+    const sizeControl = document.getElementById('scene-size');
+    sizeControl.addEventListener('input', () => {
+      const size = Number(sizeControl.value);
+      document.getElementById('scene-size-group').object3D.scale.setScalar(size);
+      document.getElementById('size-value').value = `${Math.round(size * 100)}%`;
+    });
+    function updateStatus() {
+      if (loaded !== 2) return;
+      // Fit both assets together, preserving their relative placement and proportions.
+      // Hiro marker coordinates use a marker width of approximately one unit.
+      const composition = document.getElementById('composition').object3D;
+      composition.updateWorldMatrix(true, true);
+      const bounds = new AFRAME.THREE.Box3();
+      const toLocal = composition.matrixWorld.clone().invert();
+      composition.traverse(mesh => {
+        if (!mesh.isMesh) return;
+        mesh.geometry.computeBoundingBox();
+        const transform = new AFRAME.THREE.Matrix4().multiplyMatrices(toLocal, mesh.matrixWorld);
+        bounds.union(mesh.geometry.boundingBox.clone().applyMatrix4(transform));
+      });
+      const size = bounds.getSize(new AFRAME.THREE.Vector3());
+      const center = bounds.getCenter(new AFRAME.THREE.Vector3());
+      const longestSide = Math.max(size.x, size.y, size.z);
+      if (!bounds.isEmpty() && longestSide > 0) {
+        const fitScale = 2 / longestSide;
+        composition.scale.setScalar(fitScale);
+        composition.position.set(-center.x * fitScale, -bounds.min.y * fitScale, -center.z * fitScale);
+      }
+      status.textContent = `Models loaded · ${colorCount} Tinkercad material colors. Point the camera at a HIRO marker; adjust Scene size as needed.`;
+    }
+    flatColors.addEventListener('change', () => {
+      for (const record of tinkerMaterials) {
+        record.mesh.material = flatColors.checked ? record.flat : record.original;
+      }
+    });
+    for (const [id, file] of [['tinker', 'FlowerBouqet-colored.glb'], ['realm', 'HarvestingBasket.glb']]) {
+      const entity = document.getElementById(id);
+      entity.addEventListener('model-loaded', () => {
+        if (id === 'tinker') {
+          const colors = new Set();
+          entity.getObject3D('mesh').traverse(mesh => {
+            if (!mesh.isMesh) return;
+            const original = mesh.material;
+            const materials = Array.isArray(original) ? original : [original];
+            const flat = materials.map(material => {
+              if (material.color) colors.add(material.color.getHexString());
+              return new AFRAME.THREE.MeshBasicMaterial({
+                color: material.color ? material.color.clone() : 0xffffff,
+                map: material.map || null,
+                vertexColors: material.vertexColors,
+                side: material.side,
+                transparent: material.transparent,
+                opacity: material.opacity,
+                alphaTest: material.alphaTest
+              });
+            });
+            const record = { mesh, original, flat: Array.isArray(original) ? flat : flat[0] };
+            tinkerMaterials.push(record);
+            if (flatColors.checked) mesh.material = record.flat;
+          });
+          colorCount = colors.size;
+        }
+        loaded++;
+        updateStatus();
+      });
+      entity.addEventListener('model-error', () => { status.textContent = `Could not load ${file}. Check the GLB export and filename.`; });
+      const assetUrl = `${file}?v=colored-fit-20261204`;
+      fetch(assetUrl, { method: 'HEAD', cache: 'no-store' }).then(response => {
+        if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
+        entity.setAttribute('gltf-model', `url(${assetUrl})`);
+      }).catch(error => {
+        status.textContent = `Could not load model: ${error.message}`;
+        console.error(error);
+      });
+    }
+  </script>
+</body>
+</html>
