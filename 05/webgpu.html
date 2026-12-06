@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Assignment 5 — Bouquet in WebGPU</title>
+  <style>
+    html, body, canvas { width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden; background: #000; }
+    canvas { display: block; touch-action: none; }
+    #status { position: absolute; top: 12px; left: 12px; color: white; background: #000b; padding: 10px; font: 14px system-ui; max-width: 75ch; }
+    a { color: white; }
+  </style>
+  <script src="https://cdn.babylonjs.com/babylon.js"></script>
+  <script src="https://cdn.babylonjs.com/loaders/babylon.glTF2FileLoader.min.js"></script>
+</head>
+<body>
+  <canvas id="renderCanvas" aria-label="Flower bouquet rendered with WebGPU"></canvas>
+  <div id="status" role="status">Starting WebGPU…</div>
+  <script type="module">
+    const canvas = document.getElementById('renderCanvas');
+    const status = document.getElementById('status');
+    let engine;
+    try {
+      if (!window.BABYLON) throw new Error('Babylon.js did not load. Check your internet connection.');
+      if (!isSecureContext || !navigator.gpu) throw new Error('WebGPU is unavailable here. Open this page on localhost or HTTPS in a browser with WebGPU support.');
+      engine = new BABYLON.WebGPUEngine(canvas, { antialiasing: true });
+      await engine.initAsync();
+      const scene = new BABYLON.Scene(engine);
+      scene.clearColor = new BABYLON.Color4(0, 0, 0, 1);
+      await BABYLON.SceneLoader.AppendAsync('./', 'poly.glb', scene);
+      scene.createDefaultCameraOrLight(true, true, true);
+      scene.activeCamera.attachControl(canvas, true);
+      engine.runRenderLoop(() => scene.render());
+      addEventListener('resize', () => engine.resize());
+      status.textContent = 'WebGPU · Original PolyCam bouquet · Drag to orbit / scroll to zoom';
+    } catch (error) {
+      console.error(error);
+      status.textContent = `Could not start WebGPU: ${error.message}`;
+      engine?.dispose();
+    }
+  </script>
+</body>
+</html>
