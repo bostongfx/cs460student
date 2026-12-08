@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CS460 Assignment 05</title>
+    <link rel="icon" href="data:,">
+    <style>
+        html,
+        body {
+            background-color: #000;
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            overflow: hidden !important;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        /* Tweakpane spacing and readability */
+        .tp-dfwv {
+            top: 12px !important;
+            right: 12px !important;
+            width: 300px !important;
+            z-index: 1000;
+        }
+
+        /* Subtle side-by-side model labels */
+        .model-labels {
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: 22px;
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            pointer-events: none;
+            z-index: 100;
+            padding: 0 24px;
+        }
+
+        .model-label {
+            color: rgba(255, 255, 255, 0.72);
+            background: rgba(18, 18, 22, 0.65);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 6px;
+            padding: 6px 14px;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            backdrop-filter: blur(6px);
+        }
+
+        .model-label.error {
+            color: #ff8a8a;
+            border-color: rgba(255, 100, 100, 0.4);
+        }
+    </style>
+
+    <script async src="https://unpkg.com/es-module-shims@1.6.3/dist/es-module-shims.js"></script>
+    <script src="https://mrdoob.github.io/stats.js/build/stats.min.js"></script>
+
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@latest/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@latest/examples/jsm/"
+        }
+    }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+        import { AnaglyphEffect } from 'three/addons/effects/AnaglyphEffect.js';
+        import { VertexNormalsHelper } from 'three/addons/helpers/VertexNormalsHelper.js';
+        import { Pane } from 'https://cdn.jsdelivr.net/npm/tweakpane@4.0.5/dist/tweakpane.min.js';
+
+        var renderer, effect, controls, scene, camera, stats;
+        var polyModel = null;
+        var blenderModel = null;
+
+        var polyMeshes = [];
+        var blenderMeshes = [];
+        var blenderHelpers = [];
+        var originalMaterials = new Map();
+        var normalMaterial = new THREE.MeshNormalMaterial();
+        var usingNormalMaterial = false;
+
+        var qIdentity = new THREE.Quaternion();
+        var q180 = new THREE.Quaternion().setFromAxisAngle(
+            new THREE.Vector3(0, 1, 0),
+            Math.PI
+        );
+        var polyRotated = false;
+        var blenderRotated = false;
+        var polyTargetQuat = new THREE.Quaternion();
+        var blenderTargetQuat = new THREE.Quaternion();
+
+        var params = {
+            anaglyph: false,
+            ambientColor: '#ffffff',
+            polyWireframe: false,
+            showNormals: false
+        };
+
+        function forEachMaterial(mesh, callback) {
+            if (Array.isArray(mesh.material)) {
+                mesh.material.forEach(callback);
+            } else if (mesh.material) {
+                callback(mesh.material);
+            }
+        }
+
+        function applyPolyWireframe(enabled) {
+            for (var i = 0; i < polyMeshes.length; i++) {
+                forEachMaterial(polyMeshes[i], function (mat) {
+                    mat.wireframe = enabled;
+                    mat.needsUpdate = true;
+                });
+            }
+        }
+
+        function setNormalsVisible(visible) {
+            for (var i = 0; i < blenderHelpers.length; i++) {
+                blenderHelpers[i].visible = visible;
+                if (visible) {
+                    blenderHelpers[i].update();
+                }
+            }
+        }
+
+        function toggleBlenderMaterial() {
+            if (blenderMeshes.length === 0) return;
+
+            usingNormalMaterial = !usingNormalMaterial;
+
+            for (var i = 0; i < blenderMeshes.length; i++) {
+                var mesh = blenderMeshes[i];
+                if (usingNormalMaterial) {
+                    var orig = originalMaterials.get(mesh);
+                    if (Array.isArray(orig)) {
+                        mesh.material = orig.map(function () {
+                            return normalMaterial;
+                        });
+                    } else {
+                        mesh.material = normalMaterial;
+                    }
+                } else {
+                    mesh.material = originalMaterials.get(mesh);
+                }
+            }
+        }
+
+        window.onload = function () {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x000000);
+
+            var fov = 60;
+            var ratio = window.innerWidth / window.innerHeight;
+            var zNear = 0.1;
+            var zFar = 10000;
+
+            camera = new THREE.PerspectiveCamera(
+                fov,
+                ratio,
+                zNear,
+                zFar
+            );
+            camera.position.set(-4, 12, 26);
+
+            renderer = new THREE.WebGLRenderer({
+                antialias: true
+            });
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.outputColorSpace = THREE.SRGBColorSpace;
+            document.body.appendChild(renderer.domElement);
+
+            effect = new AnaglyphEffect(renderer);
+            effect.setSize(window.innerWidth, window.innerHeight);
+
+            stats = new Stats();
+            document.body.appendChild(stats.domElement);
+
+            var ambientLight = new THREE.AmbientLight(0xffffff, 1.2);
+            scene.add(ambientLight);
+
+            var light = new THREE.DirectionalLight(0xffffff, 2.5);
+            light.position.set(10, 100, 10);
+            scene.add(light);
+
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.target.set(-4, 2.5, 0);
+            controls.update();
+
+            // Tweakpane UI
+            var pane = new Pane();
+
+            var sceneui = pane.addFolder({ title: 'Scene' });
+            sceneui.addBinding(params, 'anaglyph', { label: 'Anaglyph' });
+            sceneui.addBinding(light.position, 'x', {
+                min: -100,
+                max: 100,
+                step: 1,
+                label: 'Light X'
+            });
+            sceneui.addBinding(light.position, 'y', {
+                min: -100,
+                max: 100,
+                step: 1,
+                label: 'Light Y'
+            });
+            sceneui.addBinding(light.position, 'z', {
+                min: -100,
+                max: 100,
+                step: 1,
+                label: 'Light Z'
+            });
+            sceneui.addBinding(light, 'intensity', {
+                min: 0,
+                max: 10,
+                step: 0.1,
+                label: 'Intensity'
+            });
+            sceneui.addBinding(params, 'ambientColor', {
+                label: 'AmbientLight Color'
+            }).on('change', function (ev) {
+                ambientLight.color.set(ev.value);
+            });
+
+            var polyui = pane.addFolder({ title: 'PolyCam Mesh' });
+            polyui.addBinding(params, 'polyWireframe', {
+                label: 'Wireframe'
+            }).on('change', function (ev) {
+                applyPolyWireframe(ev.value);
+            });
+            polyui.addButton({
+                title: 'rotate!'
+            }).on('click', function () {
+                polyRotated = !polyRotated;
+                polyTargetQuat.copy(polyRotated ? q180 : qIdentity);
+            });
+
+            var blenderui = pane.addFolder({ title: 'Blender Mesh' });
+            blenderui.addBinding(params, 'showNormals', {
+                label: 'Show normals!'
+            }).on('change', function (ev) {
+                setNormalsVisible(ev.value);
+            });
+            blenderui.addButton({
+                title: 'Change Material'
+            }).on('click', function () {
+                toggleBlenderMaterial();
+            });
+            blenderui.addButton({
+                title: 'rotate!'
+            }).on('click', function () {
+                blenderRotated = !blenderRotated;
+                blenderTargetQuat.copy(blenderRotated ? q180 : qIdentity);
+            });
+
+            var loader = new GLTFLoader();
+            var modelScale = 10;
+
+            function loadAndPlaceModel(url, targetX, labelId, onLoaded) {
+                loader.load(
+                    url,
+                    function (gltf) {
+                        var model = gltf.scene;
+                        model.scale.set(modelScale, modelScale, modelScale);
+                        model.updateMatrixWorld(true);
+
+                        // Center X/Z at local origin and rest bottom on y = 0
+                        var box = new THREE.Box3().setFromObject(model);
+                        var center = new THREE.Vector3();
+                        box.getCenter(center);
+
+                        var group = new THREE.Group();
+                        model.position.set(-center.x, -box.min.y, -center.z);
+                        group.add(model);
+                        group.position.set(targetX, 0, 0);
+
+                        scene.add(group);
+                        group.updateMatrixWorld(true);
+                        onLoaded(group, model);
+                    },
+                    undefined,
+                    function (error) {
+                        console.error('Error loading ' + url + ':', error);
+                        var labelEl = document.getElementById(labelId);
+                        if (labelEl) {
+                            labelEl.classList.add('error');
+                            labelEl.textContent += ' (Failed to load)';
+                        }
+                    }
+                );
+            }
+
+            // Original Polycam scan on the left
+            loadAndPlaceModel('./poly.glb', -10, 'poly-label', function (group, model) {
+                polyModel = group;
+                model.traverse(function (child) {
+                    if (child.isMesh) {
+                        polyMeshes.push(child);
+                    }
+                });
+                applyPolyWireframe(params.polyWireframe);
+            });
+
+            // Cleaned Blender model on the right
+            loadAndPlaceModel('./BB8_final.glb', 6, 'blender-label', function (group, model) {
+                blenderModel = group;
+                model.traverse(function (child) {
+                    if (child.isMesh) {
+                        blenderMeshes.push(child);
+                        originalMaterials.set(child, child.material);
+
+                        if (child.geometry && !child.geometry.attributes.normal) {
+                            child.geometry.computeVertexNormals();
+                        }
+
+                        var helper = new VertexNormalsHelper(child, 0.06, 0x00ff00);
+                        helper.visible = params.showNormals;
+                        scene.add(helper);
+                        blenderHelpers.push(helper);
+                    }
+                });
+            });
+
+            window.addEventListener('resize', onWindowResize);
+
+            animate();
+        };
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            effect.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (polyModel) {
+                if (polyModel.quaternion.angleTo(polyTargetQuat) > 0.001) {
+                    polyModel.quaternion.slerp(polyTargetQuat, 0.06);
+                } else {
+                    polyModel.quaternion.copy(polyTargetQuat);
+                }
+            }
+
+            if (blenderModel) {
+                if (blenderModel.quaternion.angleTo(blenderTargetQuat) > 0.001) {
+                    blenderModel.quaternion.slerp(blenderTargetQuat, 0.06);
+                } else {
+                    blenderModel.quaternion.copy(blenderTargetQuat);
+                }
+
+                blenderModel.updateMatrixWorld(true);
+                if (params.showNormals) {
+                    for (var i = 0; i < blenderHelpers.length; i++) {
+                        blenderHelpers[i].update();
+                    }
+                }
+            }
+
+            controls.update();
+
+            if (params.anaglyph) {
+                effect.render(scene, camera);
+            } else {
+                renderer.render(scene, camera);
+            }
+
+            stats.update();
+        }
+    </script>
+</head>
+
+<body>
+    <div class="model-labels">
+        <div id="poly-label" class="model-label">ORIGINAL POLYCAM SCAN</div>
+        <div id="blender-label" class="model-label">EDITED BLENDER MODEL</div>
+    </div>
+</body>
+
+</html>

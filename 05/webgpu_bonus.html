@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CS460 — SUPER WEBGPU BONUS</title>
+    <link rel="icon" href="data:,">
+    <style>
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+        }
+
+        html,
+        body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #0b0d12;
+            color: #eef1f7;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        #renderCanvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            touch-action: none;
+        }
+
+        /* Subtle top-left badge */
+        .bonus-badge {
+            position: fixed;
+            top: 14px;
+            left: 14px;
+            z-index: 20;
+            pointer-events: none;
+            padding: 6px 12px;
+            border-radius: 999px;
+            background: rgba(16, 18, 26, 0.78);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            color: rgba(240, 244, 252, 0.9);
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            backdrop-filter: blur(8px);
+        }
+
+        /* Compact PBR Material Lab panel */
+        .lab-panel {
+            position: fixed;
+            top: 14px;
+            right: 14px;
+            width: 288px;
+            max-height: calc(100vh - 28px);
+            overflow-y: auto;
+            z-index: 30;
+            background: rgba(18, 20, 28, 0.86);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            border-radius: 12px;
+            padding: 12px 14px;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+            backdrop-filter: blur(10px);
+        }
+
+        .lab-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+
+        .lab-title {
+            margin: 0;
+            font-size: 13px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            color: #ffffff;
+        }
+
+        .toggle-btn {
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            color: #d7deeb;
+            border-radius: 6px;
+            padding: 3px 8px;
+            font-size: 11px;
+            cursor: pointer;
+        }
+
+        .toggle-btn:hover {
+            background: rgba(255, 255, 255, 0.16);
+        }
+
+        .lab-panel.collapsed .lab-body {
+            display: none;
+        }
+
+        .lab-panel.collapsed .lab-header {
+            margin-bottom: 0;
+        }
+
+        .section-label {
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: #9aa4b8;
+            margin: 10px 0 6px;
+        }
+
+        .preset-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 6px;
+        }
+
+        .preset-btn {
+            appearance: none;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            color: #e3e8f2;
+            border-radius: 7px;
+            padding: 7px 8px;
+            font-size: 11px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background 0.15s ease, border-color 0.15s ease;
+            text-align: center;
+        }
+
+        .preset-btn:hover {
+            background: rgba(255, 255, 255, 0.13);
+        }
+
+        .preset-btn.active {
+            background: rgba(79, 140, 255, 0.28);
+            border-color: #6ea2ff;
+            color: #ffffff;
+            font-weight: 600;
+        }
+
+        .control-row {
+            margin-top: 9px;
+        }
+
+        .control-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 12px;
+            color: #d6dceb;
+            margin-bottom: 4px;
+        }
+
+        .control-value {
+            font-variant-numeric: tabular-nums;
+            font-size: 11px;
+            color: #9cb2d9;
+        }
+
+        input[type="range"] {
+            width: 100%;
+            accent-color: #6ea2ff;
+            cursor: pointer;
+            margin: 0;
+        }
+
+        .color-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        .color-row label {
+            font-size: 12px;
+            color: #d6dceb;
+        }
+
+        .color-wrap {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        input[type="color"] {
+            width: 36px;
+            height: 24px;
+            padding: 0;
+            border: 1px solid rgba(255, 255, 255, 0.24);
+            border-radius: 5px;
+            background: transparent;
+            cursor: pointer;
+        }
+
+        .reset-btn {
+            width: 100%;
+            margin-top: 12px;
+            padding: 8px 10px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.15s ease;
+        }
+
+        .reset-btn:hover {
+            background: rgba(255, 255, 255, 0.18);
+        }
+
+        /* Error overlay */
+        #error-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 1000;
+            align-items: center;
+            justify-content: center;
+            background: rgba(10, 10, 14, 0.94);
+            color: #f2f4f8;
+            padding: 24px;
+        }
+
+        #error-overlay.visible {
+            display: flex;
+        }
+
+        .error-card {
+            max-width: 520px;
+            background: #17181f;
+            border: 1px solid rgba(255, 110, 110, 0.45);
+            border-radius: 10px;
+            padding: 22px 24px;
+            line-height: 1.5;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+        }
+
+        .error-card h2 {
+            margin: 0 0 10px;
+            font-size: 18px;
+            color: #ff8a8a;
+        }
+
+        .error-card p {
+            margin: 8px 0;
+            font-size: 14px;
+            color: #cfd5e2;
+        }
+
+        .error-card code {
+            background: rgba(255, 255, 255, 0.08);
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 12px;
+        }
+
+        /* Mobile layout */
+        @media (max-width: 640px) {
+            .bonus-badge {
+                top: 10px;
+                left: 10px;
+                font-size: 10px;
+                padding: 5px 10px;
+            }
+
+            .lab-panel {
+                top: auto;
+                left: 10px;
+                right: 10px;
+                bottom: 10px;
+                width: auto;
+                max-height: 40vh;
+                padding: 10px 12px;
+            }
+
+            .preset-btn {
+                padding: 5px 6px;
+            }
+
+            .control-row {
+                margin-top: 6px;
+            }
+        }
+    </style>
+    <script src="https://cdn.babylonjs.com/babylon.js"></script>
+    <script src="https://cdn.babylonjs.com/loaders/babylon.glTF2FileLoader.min.js"></script>
+</head>
+
+<body>
+    <canvas id="renderCanvas"></canvas>
+
+    <div class="bonus-badge">CS460 — SUPER WEBGPU BONUS</div>
+
+    <aside id="lab-panel" class="lab-panel" aria-label="PBR Material Lab">
+        <div class="lab-header">
+            <h1 class="lab-title">PBR Material Lab</h1>
+            <button id="collapse-btn" class="toggle-btn" type="button">Hide</button>
+        </div>
+        <div class="lab-body">
+            <div class="section-label">Material Presets</div>
+            <div class="preset-grid">
+                <button class="preset-btn active" type="button" data-preset="original">Original Texture</button>
+                <button class="preset-btn" type="button" data-preset="gold">Gold</button>
+                <button class="preset-btn" type="button" data-preset="chrome">Chrome</button>
+                <button class="preset-btn" type="button" data-preset="matteBlack">Matte Black</button>
+                <button class="preset-btn" type="button" data-preset="blueMetallic">Blue Metallic</button>
+                <button class="preset-btn" type="button" data-preset="whiteCeramic">White Ceramic</button>
+            </div>
+
+            <div class="control-row">
+                <div class="control-top">
+                    <label for="metallic-slider">Metallic</label>
+                    <span id="metallic-val" class="control-value">0.00</span>
+                </div>
+                <input id="metallic-slider" type="range" min="0" max="1" step="0.01" value="0">
+            </div>
+
+            <div class="control-row">
+                <div class="control-top">
+                    <label for="roughness-slider">Roughness</label>
+                    <span id="roughness-val" class="control-value">0.50</span>
+                </div>
+                <input id="roughness-slider" type="range" min="0" max="1" step="0.01" value="0.5">
+            </div>
+
+            <div class="color-row">
+                <label for="color-picker">Base Color</label>
+                <div class="color-wrap">
+                    <span id="color-hex" class="control-value">#ffffff</span>
+                    <input id="color-picker" type="color" value="#ffffff">
+                </div>
+            </div>
+
+            <div class="control-row">
+                <div class="control-top">
+                    <label for="env-slider">Environment Intensity</label>
+                    <span id="env-val" class="control-value">1.00</span>
+                </div>
+                <input id="env-slider" type="range" min="0" max="3" step="0.05" value="1">
+            </div>
+
+            <button id="reset-btn" class="reset-btn" type="button">Reset Material</button>
+        </div>
+    </aside>
+
+    <div id="error-overlay" role="alert">
+        <div class="error-card">
+            <h2>WebGPU Not Supported or Unavailable</h2>
+            <p id="error-detail">Your browser or graphics adapter does not currently support WebGPU.</p>
+            <p>
+                To run this page, use a recent version of Chrome or Edge over
+                <code>http://localhost:8000/05/webgpu_bonus.html</code> (or HTTPS) with hardware acceleration enabled.
+                If needed, check <code>chrome://gpu</code> or enable <code>#enable-unsafe-webgpu</code> in
+                <code>chrome://flags</code>.
+            </p>
+        </div>
+    </div>
+
+    <script type="module">
+        const canvas = document.getElementById('renderCanvas');
+        const errorOverlay = document.getElementById('error-overlay');
+        const errorDetail = document.getElementById('error-detail');
+
+        const labPanel = document.getElementById('lab-panel');
+        const collapseBtn = document.getElementById('collapse-btn');
+        const presetButtons = Array.from(document.querySelectorAll('.preset-btn'));
+        const metallicSlider = document.getElementById('metallic-slider');
+        const metallicVal = document.getElementById('metallic-val');
+        const roughnessSlider = document.getElementById('roughness-slider');
+        const roughnessVal = document.getElementById('roughness-val');
+        const colorPicker = document.getElementById('color-picker');
+        const colorHex = document.getElementById('color-hex');
+        const envSlider = document.getElementById('env-slider');
+        const envVal = document.getElementById('env-val');
+        const resetBtn = document.getElementById('reset-btn');
+
+        collapseBtn.addEventListener('click', () => {
+            const collapsed = labPanel.classList.toggle('collapsed');
+            collapseBtn.textContent = collapsed ? 'Show' : 'Hide';
+        });
+
+        function showError(message) {
+            errorDetail.textContent = message;
+            errorOverlay.classList.add('visible');
+        }
+
+        function createProceduralStudioEnv(scene) {
+            const c = document.createElement('canvas');
+            c.width = 512;
+            c.height = 256;
+            const ctx = c.getContext('2d');
+
+            const grad = ctx.createLinearGradient(0, 0, 0, c.height);
+            grad.addColorStop(0.0, '#1e2738');
+            grad.addColorStop(0.35, '#5b6c88');
+            grad.addColorStop(0.5, '#dbe4f2');
+            grad.addColorStop(0.55, '#2d313d');
+            grad.addColorStop(1.0, '#090b10');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, c.width, c.height);
+
+            // Studio softbox highlights for crisp metallic/ceramic reflections
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(60, 26, 110, 48);
+            ctx.fillStyle = '#ffe9c6';
+            ctx.fillRect(280, 22, 130, 56);
+            ctx.fillStyle = '#9ec5ff';
+            ctx.fillRect(420, 62, 60, 44);
+
+            const dataUrl = c.toDataURL('image/png');
+            return new BABYLON.EquiRectangularCubeTexture(dataUrl, scene, 256);
+        }
+
+        const PRESETS = {
+            gold: { color: '#ffd257', metallic: 1.0, roughness: 0.18 },
+            chrome: { color: '#e8edf2', metallic: 1.0, roughness: 0.05 },
+            matteBlack: { color: '#1c1d21', metallic: 0.0, roughness: 0.88 },
+            blueMetallic: { color: '#2b6cff', metallic: 0.92, roughness: 0.22 },
+            whiteCeramic: { color: '#f4f6f8', metallic: 0.0, roughness: 0.12 }
+        };
+
+        try {
+            const isSupported =
+                typeof navigator !== 'undefined' &&
+                'gpu' in navigator &&
+                (await BABYLON.WebGPUEngine.IsSupportedAsync);
+
+            if (!isSupported) {
+                showError('WebGPU is not supported or no compatible WebGPU adapter was found in this browser.');
+            } else {
+                const engine = new BABYLON.WebGPUEngine(canvas, { antialiasing: true });
+                await engine.initAsync();
+
+                const scene = new BABYLON.Scene(engine);
+                scene.clearColor = new BABYLON.Color4(0.05, 0.06, 0.09, 1.0);
+
+                // Studio IBL environment texture for metallic and ceramic reflections
+                const envTexture = BABYLON.CubeTexture.CreateFromPrefilteredData(
+                    'https://assets.babylonjs.com/environments/environmentSpecular.env',
+                    scene
+                );
+                envTexture.onLoadObservable.addOnce(() => {
+                    scene.environmentTexture = envTexture;
+                });
+                // Fallback procedural IBL if CDN env texture errors out
+                BABYLON.Texture.OnTextureLoadErrorObservable.add((tex) => {
+                    if (tex === envTexture) {
+                        scene.environmentTexture = createProceduralStudioEnv(scene);
+                    }
+                });
+                scene.environmentTexture = envTexture;
+                scene.environmentIntensity = 1.0;
+
+                await BABYLON.SceneLoader.AppendAsync('', 'poly.glb', scene);
+
+                scene.createDefaultCameraOrLight(true, true, true);
+
+                // Soft studio key light so Gold, Chrome, and Matte Black show clear PBR contrast
+                const keyLight = new BABYLON.DirectionalLight(
+                    'studioKeyLight',
+                    new BABYLON.Vector3(-0.6, -1.0, -0.5),
+                    scene
+                );
+                keyLight.intensity = 0.65;
+
+                if (scene.activeCamera) {
+                    scene.activeCamera.attachControl(canvas, true);
+                    if ('alpha' in scene.activeCamera) {
+                        scene.activeCamera.alpha = Math.PI / 2;
+                        scene.activeCamera.beta = Math.PI / 3;
+                        scene.activeCamera.radius *= 0.85;
+                        scene.activeCamera.minZ = 0.05;
+                        scene.activeCamera.wheelDeltaPercentage = 0.02;
+                    }
+                }
+
+                // Collect all actual renderable meshes and store original materials
+                const importedMeshes = scene.meshes.filter(
+                    (mesh) => mesh.getTotalVertices && mesh.getTotalVertices() > 0
+                );
+                const originalMaterials = new Map();
+                for (const mesh of importedMeshes) {
+                    originalMaterials.set(mesh, mesh.material);
+                }
+
+                const customPBR = new BABYLON.PBRMaterial('labPBRMaterial', scene);
+                customPBR.albedoColor = BABYLON.Color3.FromHexString('#ffffff').toLinearSpace();
+                customPBR.metallic = 0.0;
+                customPBR.roughness = 0.5;
+
+                function setActivePresetButton(name) {
+                    for (const btn of presetButtons) {
+                        btn.classList.toggle('active', btn.dataset.preset === name);
+                    }
+                }
+
+                function syncSlidersUI(metallic, roughness, hexColor) {
+                    metallicSlider.value = String(metallic);
+                    metallicVal.textContent = Number(metallic).toFixed(2);
+                    roughnessSlider.value = String(roughness);
+                    roughnessVal.textContent = Number(roughness).toFixed(2);
+                    colorPicker.value = hexColor;
+                    colorHex.textContent = hexColor.toLowerCase();
+                }
+
+                function applyCustomPBR() {
+                    for (const mesh of importedMeshes) {
+                        mesh.material = customPBR;
+                    }
+                }
+
+                function restoreOriginalMaterials() {
+                    for (const mesh of importedMeshes) {
+                        mesh.material = originalMaterials.get(mesh);
+                    }
+                    setActivePresetButton('original');
+                }
+
+                function applyPreset(name) {
+                    if (name === 'original') {
+                        restoreOriginalMaterials();
+                        return;
+                    }
+                    const preset = PRESETS[name];
+                    if (!preset) return;
+
+                    customPBR.albedoColor = BABYLON.Color3.FromHexString(preset.color).toLinearSpace();
+                    customPBR.metallic = preset.metallic;
+                    customPBR.roughness = preset.roughness;
+
+                    applyCustomPBR();
+                    syncSlidersUI(preset.metallic, preset.roughness, preset.color);
+                    setActivePresetButton(name);
+                }
+
+                for (const btn of presetButtons) {
+                    btn.addEventListener('click', () => {
+                        applyPreset(btn.dataset.preset);
+                    });
+                }
+
+                metallicSlider.addEventListener('input', () => {
+                    const val = parseFloat(metallicSlider.value);
+                    customPBR.metallic = val;
+                    metallicVal.textContent = val.toFixed(2);
+                    applyCustomPBR();
+                    setActivePresetButton('');
+                });
+
+                roughnessSlider.addEventListener('input', () => {
+                    const val = parseFloat(roughnessSlider.value);
+                    customPBR.roughness = val;
+                    roughnessVal.textContent = val.toFixed(2);
+                    applyCustomPBR();
+                    setActivePresetButton('');
+                });
+
+                colorPicker.addEventListener('input', () => {
+                    const hex = colorPicker.value;
+                    customPBR.albedoColor = BABYLON.Color3.FromHexString(hex).toLinearSpace();
+                    colorHex.textContent = hex.toLowerCase();
+                    applyCustomPBR();
+                    setActivePresetButton('');
+                });
+
+                envSlider.addEventListener('input', () => {
+                    const val = parseFloat(envSlider.value);
+                    scene.environmentIntensity = val;
+                    envVal.textContent = val.toFixed(2);
+                });
+
+                resetBtn.addEventListener('click', () => {
+                    scene.environmentIntensity = 1.0;
+                    envSlider.value = '1';
+                    envVal.textContent = '1.00';
+                    syncSlidersUI(0.0, 0.5, '#ffffff');
+                    customPBR.albedoColor = BABYLON.Color3.FromHexString('#ffffff').toLinearSpace();
+                    customPBR.metallic = 0.0;
+                    customPBR.roughness = 0.5;
+                    restoreOriginalMaterials();
+                });
+
+                engine.runRenderLoop(() => {
+                    scene.render();
+                });
+
+                window.addEventListener('resize', () => {
+                    engine.resize();
+                });
+            }
+        } catch (err) {
+            console.error('WebGPU initialization error:', err);
+            showError(err && err.message ? err.message : String(err));
+        }
+    </script>
+</body>
+
+</html>

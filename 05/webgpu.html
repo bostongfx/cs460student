@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CS460 Assignment 05 - WebGPU</title>
+    <link rel="icon" href="data:,">
+    <style>
+        html,
+        body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #000;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        #renderCanvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            touch-action: none;
+        }
+
+        #error-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 1000;
+            align-items: center;
+            justify-content: center;
+            background: rgba(10, 10, 14, 0.94);
+            color: #f2f4f8;
+            padding: 24px;
+        }
+
+        #error-overlay.visible {
+            display: flex;
+        }
+
+        .error-card {
+            max-width: 520px;
+            background: #17181f;
+            border: 1px solid rgba(255, 110, 110, 0.45);
+            border-radius: 10px;
+            padding: 22px 24px;
+            line-height: 1.5;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+        }
+
+        .error-card h2 {
+            margin: 0 0 10px;
+            font-size: 18px;
+            color: #ff8a8a;
+        }
+
+        .error-card p {
+            margin: 8px 0;
+            font-size: 14px;
+            color: #cfd5e2;
+        }
+
+        .error-card code {
+            background: rgba(255, 255, 255, 0.08);
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 12px;
+        }
+    </style>
+    <script src="https://cdn.babylonjs.com/babylon.js"></script>
+    <script src="https://cdn.babylonjs.com/loaders/babylon.glTF2FileLoader.min.js"></script>
+</head>
+
+<body>
+    <canvas id="renderCanvas"></canvas>
+
+    <div id="error-overlay" role="alert">
+        <div class="error-card">
+            <h2>WebGPU Not Supported or Unavailable</h2>
+            <p id="error-detail">Your browser or graphics adapter does not currently support WebGPU.</p>
+            <p>
+                To run this page, use a recent version of Chrome or Edge over
+                <code>http://localhost:8000/05/webgpu.html</code> (or HTTPS) with hardware acceleration enabled.
+                If needed, check <code>chrome://gpu</code> or enable <code>#enable-unsafe-webgpu</code> in
+                <code>chrome://flags</code>.
+            </p>
+        </div>
+    </div>
+
+    <script type="module">
+        const canvas = document.getElementById('renderCanvas');
+        const errorOverlay = document.getElementById('error-overlay');
+        const errorDetail = document.getElementById('error-detail');
+
+        function showError(message) {
+            errorDetail.textContent = message;
+            errorOverlay.classList.add('visible');
+        }
+
+        try {
+            const isSupported =
+                typeof navigator !== 'undefined' &&
+                'gpu' in navigator &&
+                (await BABYLON.WebGPUEngine.IsSupportedAsync);
+
+            if (!isSupported) {
+                showError('WebGPU is not supported or no compatible WebGPU adapter was found in this browser.');
+            } else {
+                const engine = new BABYLON.WebGPUEngine(canvas, { antialiasing: true });
+                await engine.initAsync();
+
+                const scene = new BABYLON.Scene(engine);
+
+                await BABYLON.SceneLoader.AppendAsync('', 'poly.glb', scene);
+
+                scene.createDefaultCameraOrLight(true, true, true);
+
+                if (scene.activeCamera) {
+                    scene.activeCamera.attachControl(canvas, true);
+                    if ('alpha' in scene.activeCamera) {
+                        scene.activeCamera.alpha = Math.PI / 2;
+                        scene.activeCamera.beta = Math.PI / 3;
+                        scene.activeCamera.radius *= 0.85;
+                        scene.activeCamera.minZ = 0.05;
+                        scene.activeCamera.wheelDeltaPercentage = 0.02;
+                    }
+                }
+
+                engine.runRenderLoop(() => {
+                    scene.render();
+                });
+
+                window.addEventListener('resize', () => {
+                    engine.resize();
+                });
+            }
+        } catch (err) {
+            console.error('WebGPU initialization error:', err);
+            showError(err && err.message ? err.message : String(err));
+        }
+    </script>
+</body>
+
+</html>
