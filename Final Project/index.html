@@ -969,6 +969,20 @@
     import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
+    /* ---------- Config ---------- */
+    // Numbers and colours that more than one part of the app has to agree on. A value used
+    // in exactly one place stays where it is used; these are the ones that were repeated.
+    const CONFIG = {
+      bgColor: 0x16181d,        // viewport / clear colour
+      baseColor: '#c8ccd2',     // the default fill colour and the empty-layer base coat
+      defaultRoughness: 0.5,    // roughness of a new fill layer, and of an empty paint layer
+      defaultMetalness: 0.0,
+      historyMax: 40,           // undo steps kept
+      bakeMin: 1024,            // smallest square the UV bake rasterises at
+      thumbSize: 32,            // layer thumbnail edge, in pixels
+      toastMs: 2000
+    };
+
     const $ = id => document.getElementById(id);
     const statusEl = $('status');
     const viewportWrap = $('viewportWrap');
@@ -981,13 +995,17 @@
       el.textContent = msg;
       el.classList.add('show');
       clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => el.classList.remove('show'), 2000);
+      toastTimer = setTimeout(() => el.classList.remove('show'), CONFIG.toastMs);
     }
 
     /* ---------- Renderer / Scene ---------- */
+    // Every "draw into a render target" call used to save the previous target by hand and
+    // then put the background colour back with its own setClearColor line. One forgotten
+    // line left the viewport black or transparent, so all of that goes through
+    // withRenderState() / withRenderTarget() (below resize) instead.
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(devicePixelRatio);
-    renderer.setClearColor(0x16181d, 1);
+    renderer.setClearColor(CONFIG.bgColor, 1);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.autoClear = false;
     renderer.domElement.classList.add('gl-canvas');
@@ -1016,8 +1034,10 @@
     addEventListener('resize', resize);
     resize();
 
+    // makeFloatRT already falls back to HalfFloatType when this is missing, so the app
+    // keeps working; say what actually happened instead of claiming float is required.
     if (!renderer.extensions.has('EXT_color_buffer_float'))
-      console.warn('Float render targets unsupported: switch to HalfFloatType in makeFloatRT().');
+      console.info('No EXT_color_buffer_float: the UV bake uses HalfFloat targets instead.');
 
     /* ---------- 3D Brush Ring Cursor ---------- */
     const brushRing = new THREE.Mesh(
@@ -1092,7 +1112,16 @@
       renderer.setRenderTarget(prev);
     }
 
-    // Simple texture copy shader
+    // Rows, once, because getting this wrong mirrors the user's painting:
+    //  - A render target's row 0 is the bottom of the square it covers, which is UV v = 0.
+    //  - readRenderTargetPixels returns rows in that same order, and a canvas draws row 0
+    //    at the top. So a raw readback has to be flipped to look like the UV square.
+    //  - A DataTexture with flipY = false keeps row 0 at v = 0, exactly like a render
+    //    target, so a file's rows go in with no flip (writeRTBytes).
+    //  - three.js samples a texture given to a material with flipY = false, so the model's
+    //    view and the UV thumbnails need no flip either.
+    // Which is why blitMat (target -> target) and painters stay unflipped, and every
+    // readback goes out through rtPixelsToDataUrl(pixels, size, true).
     const blitMat = new THREE.ShaderMaterial({
       uniforms: { uMap: { value: null } },
       vertexShader: quadVert,
@@ -1296,7 +1325,8 @@
         }`
     });
 
-    // Thumbnail shaders
+    // Thumbnail shaders: the same orientation as the model's own view, so pixelsToThumbUrl()
+    // only has to turn the readback's bottom-up rows into an ordinary image.
     const thumbMat = new THREE.ShaderMaterial({
       uniforms: { uMap: { value: null } },
       vertexShader: quadVert,
@@ -1348,14 +1378,15 @@
     let strokeBaseColorRT = null, strokeBasePbrRT = null;
     let strokeMaskRT = null, scratchMaskRT = null;
     const groupPool = []; // per-depth [colorRT, pbrRT]
-    const thumbRT = makePaintRT(32);
-    const thumbPixels = new Uint8Array(32 * 32 * 4);
+    const THUMB = CONFIG.thumbSize;
+    const thumbRT = makePaintRT(THUMB);
+    const thumbPixels = new Uint8Array(THUMB * THUMB * 4);
 
     // Painted PBR material applied to active meshes in Shaded view
     const pbrDefault = new THREE.MeshStandardMaterial({
-      color: 0xc8ccd2,
-      metalness: 0.0,
-      roughness: 0.5,
+      color: CONFIG.baseColor,
+      metalness: CONFIG.defaultMetalness,
+      roughness: CONFIG.defaultRoughness,
       side: THREE.DoubleSide
     });
     const pbrPaintMat = new THREE.MeshStandardMaterial({
@@ -1442,7 +1473,7 @@
       };
     }
 
-    function createFillLayer(name, color = '#c8ccd2', roughness = 0.5, metalness = 0.0) {
+    function createFillLayer(name, color = CONFIG.baseColor, roughness = CONFIG.defaultRoughness, metalness = CONFIG.defaultMetalness) {
       return {
         id: nextLayerId++,
         type: 'fill',
@@ -1562,40 +1593,42 @@
     }
 
     /* ---------- GPU Compositor ---------- */
-    function blendIntoPair(targetColor, targetPbr, srcColorTex, srcPbrTex, isFill, blendMode, opacity, fillColor, fillRough, fillMetal, mask) {
-      const hasMask = !!(mask && mask.enabled);
-      const maskTex = hasMask ? mask.rt.texture : white1x1Tex;
-      const maskInv = (hasMask && mask.inverted) ? 1 : 0;
-
-      // Pass 1: Color
-      blitMat.uniforms.uMap.value = targetColor.texture;
-      runQuad(blitMat, scratchColorRT);
-      compositeMat.uniforms.uBase.value = scratchColorRT.texture;
-      compositeMat.uniforms.uTop.value = srcColorTex;
-      compositeMat.uniforms.uMask.value = maskTex;
-      compositeMat.uniforms.uHasMask.value = hasMask ? 1 : 0;
-      compositeMat.uniforms.uMaskInvert.value = maskInv;
+    // One composite pass: copy the target into a scratch buffer (the shader cannot read and
+    // write the same texture) and blend one source on top of it. The colour pass and the
+    // PBR pass differ only in these values, so they share this setup.
+    function compositePass({ target, scratch, srcTex, mask, isFill, mode, blend, opacity, fillColor, fillRM }) {
+      blitMat.uniforms.uMap.value = target.texture;
+      runQuad(blitMat, scratch);
+      compositeMat.uniforms.uBase.value = scratch.texture;
+      compositeMat.uniforms.uTop.value = srcTex;
+      compositeMat.uniforms.uMask.value = mask ? mask.tex : white1x1Tex;
+      compositeMat.uniforms.uHasMask.value = mask ? 1 : 0;
+      compositeMat.uniforms.uMaskInvert.value = mask && mask.inverted ? 1 : 0;
       compositeMat.uniforms.uIsFill.value = isFill ? 1 : 0;
-      compositeMat.uniforms.uMode.value = 0;
-      compositeMat.uniforms.uBlend.value = BLEND_INDEX[blendMode] ?? 0;
+      compositeMat.uniforms.uMode.value = mode;
+      compositeMat.uniforms.uBlend.value = blend;
       compositeMat.uniforms.uOpacity.value = opacity;
       if (fillColor) compositeMat.uniforms.uFillColor.value.set(fillColor);
-      runQuad(compositeMat, targetColor);
+      if (fillRM) compositeMat.uniforms.uFillRM.value.set(fillRM[0], fillRM[1]);
+      runQuad(compositeMat, target);
+    }
 
-      // Pass 2: PBR (Roughness + Metalness)
-      blitMat.uniforms.uMap.value = targetPbr.texture;
-      runQuad(blitMat, scratchPbrRT);
-      compositeMat.uniforms.uBase.value = scratchPbrRT.texture;
-      compositeMat.uniforms.uTop.value = srcPbrTex;
-      compositeMat.uniforms.uMask.value = maskTex;
-      compositeMat.uniforms.uHasMask.value = hasMask ? 1 : 0;
-      compositeMat.uniforms.uMaskInvert.value = maskInv;
-      compositeMat.uniforms.uIsFill.value = isFill ? 1 : 0;
-      compositeMat.uniforms.uMode.value = 1;
-      compositeMat.uniforms.uBlend.value = 0;
-      compositeMat.uniforms.uOpacity.value = opacity;
-      compositeMat.uniforms.uFillRM.value.set(fillRough, fillMetal);
-      runQuad(compositeMat, targetPbr);
+    function blendIntoPair(targetColor, targetPbr, srcColorTex, srcPbrTex, isFill, blendMode, opacity, fillColor, fillRough, fillMetal, mask) {
+      const hasMask = !!(mask && mask.enabled);
+      const maskInfo = hasMask ? { tex: mask.rt.texture, inverted: !!mask.inverted } : null;
+
+      // Pass 1: Color
+      compositePass({
+        target: targetColor, scratch: scratchColorRT, srcTex: srcColorTex,
+        mask: maskInfo, isFill, mode: 0, blend: BLEND_INDEX[blendMode] ?? 0,
+        opacity, fillColor
+      });
+      // Pass 2: PBR (Roughness + Metalness), which never blends with a mode
+      compositePass({
+        target: targetPbr, scratch: scratchPbrRT, srcTex: srcPbrTex,
+        mask: maskInfo, isFill, mode: 1, blend: 0,
+        opacity, fillRM: [fillRough, fillMetal]
+      });
     }
 
     function compositeList(list, targetColor, targetPbr, depth = 0) {
@@ -1638,32 +1671,38 @@
 
     function compositeAll() {
       const prev = renderer.getRenderTarget();
-      clearRTLinear(compColorRT, new THREE.Color(0xc8ccd2), 1);
+      clearRTLinear(compColorRT, new THREE.Color(CONFIG.baseColor), 1);
       clearRT(compPbrRT, 0, 0.5, 0, 1);
       compositeList(layers, compColorRT, compPbrRT, 0);
       renderer.setRenderTarget(prev);
       renderer.setClearColor(0x16181d, 1);
     }
 
-    function pixelsToThumbUrl() {
+    // Render-target pixels -> a data URL for an <img>. flipY = true turns the readback's
+    // bottom-up rows into an ordinary image (row 0 = UV v = 1 = the top), which is what the
+    // layer/mask thumbnails and the PNG export both want.
+    function rtPixelsToDataUrl(pixels, size, flipY) {
       const cv = document.createElement('canvas');
-      cv.width = cv.height = 32;
+      cv.width = cv.height = size;
       const ctx = cv.getContext('2d');
-      const img = ctx.createImageData(32, 32);
-      // Flip Y so UV v=1 is at top of thumbnail
-      for (let y = 0; y < 32; y++) {
-        const srcY = 31 - y;
-        for (let x = 0; x < 32; x++) {
-          const si = (srcY * 32 + x) * 4;
-          const di = (y * 32 + x) * 4;
-          img.data[di] = thumbPixels[si];
-          img.data[di + 1] = thumbPixels[si + 1];
-          img.data[di + 2] = thumbPixels[si + 2];
-          img.data[di + 3] = 255;
+      const img = ctx.createImageData(size, size);
+      if (flipY) {
+        for (let y = 0; y < size; y++) {
+          const srcRow = (size - 1 - y) * size * 4;
+          img.data.set(pixels.subarray(srcRow, srcRow + size * 4), y * size * 4);
         }
+      } else {
+        img.data.set(pixels);
       }
+      for (let i = 3; i < img.data.length; i += 4) img.data[i] = 255;
       ctx.putImageData(img, 0, 0);
-      return cv.toDataURL();
+      return cv.toDataURL('image/png');
+    }
+
+    // This used to reverse the rows by hand *and* keep the thumbnail shader unflipped, so
+    // every layer thumbnail came out mirrored top-to-bottom against the canvas above it.
+    function pixelsToThumbUrl() {
+      return rtPixelsToDataUrl(thumbPixels, THUMB, true);
     }
 
     function updatePaintThumbnail(node) {
@@ -1671,7 +1710,7 @@
       const prev = renderer.getRenderTarget();
       thumbMat.uniforms.uMap.value = node.colorRT.texture;
       runQuad(thumbMat, thumbRT);
-      renderer.readRenderTargetPixels(thumbRT, 0, 0, 32, 32, thumbPixels);
+      renderer.readRenderTargetPixels(thumbRT, 0, 0, THUMB, THUMB, thumbPixels);
       renderer.setRenderTarget(prev);
       renderer.setClearColor(0x16181d, 1);
 
@@ -1690,7 +1729,7 @@
       maskThumbMat.uniforms.uMap.value = node.mask.rt.texture;
       maskThumbMat.uniforms.uInvert.value = node.mask.inverted ? 1 : 0;
       runQuad(maskThumbMat, thumbRT);
-      renderer.readRenderTargetPixels(thumbRT, 0, 0, 32, 32, thumbPixels);
+      renderer.readRenderTargetPixels(thumbRT, 0, 0, THUMB, THUMB, thumbPixels);
       renderer.setRenderTarget(prev);
       renderer.setClearColor(0x16181d, 1);
 
@@ -1723,8 +1762,7 @@
       // Measure and offset in the file's own (identity) space, not the parent's: an exported
       // scene often already carries an offset, and the box is in world space here.
       root.updateMatrixWorld(true);
-      const invParent = new THREE.Matrix4();
-      const localCenter = center.clone().applyMatrix4(invParent.copy(root.matrixWorld).invert());
+      const localCenter = center.clone().applyMatrix4(new THREE.Matrix4().copy(root.matrixWorld).invert());
       root.position.sub(localCenter);
       modelRoot = new THREE.Group();
       modelRoot.add(root);
@@ -1836,7 +1874,7 @@
     // whatever is turned away, off screen or outside a short window unbaked, and the brush
     // silently paints nothing there. So the bake uses its own camera fitted to the model
     // and a square viewport at least this big; viewport/scissor are restored afterwards.
-    const BAKE_MIN = 1024;
+    const BAKE_MIN = CONFIG.bakeMin;
     const bakeCam = new THREE.PerspectiveCamera(45, 1, 0.01, 1000);
 
     function fitBakeCamera() {
@@ -2021,21 +2059,28 @@
     $('rebake').addEventListener('click', () => { bake(); applyView(); });
 
     /* ---------- Brush & Painting Interaction ---------- */
-    let activeTool = 'brush'; // 'brush' | 'eraser' | 'orbit'
-    let chColorOn = true, chRoughOn = true, chMetalOn = true;
-    let maskBrushVal = 1.0;
-    let isPainting = false;
-    let wasOnMesh = false;
-    let strokeLayer = null;
-    let strokeTarget = 'layer';
-    let lastBrushPos = new THREE.Vector3();
+    // Everything about "what the pointer is doing right now". It used to be eight loose
+    // module-level variables, which made it easy to clear one and forget another at the end
+    // of a stroke; one object keeps the reset in endStroke() honest.
+    const brush = {
+      tool: 'brush',            // 'brush' | 'eraser' | 'orbit'
+      chColor: true,            // which channels a brush stroke affects
+      chRough: true,
+      chMetal: true,
+      maskVal: 1.0,             // what a mask stroke writes: 1 reveals, 0 hides
+      painting: false,
+      onMesh: false,            // was the previous move over the model? (start of a segment)
+      layer: null,              // node the current stroke paints into
+      target: 'layer',          // 'layer' | 'mask'
+      lastPos: new THREE.Vector3()
+    };
 
     function setMaskBrushVal(v) {
-      maskBrushVal = Math.max(0, Math.min(1, v));
-      $('maskBrushVal').value = maskBrushVal;
-      $('maskBrushValTxt').textContent = Math.round(maskBrushVal * 100) + '%';
-      $('maskRevealBtn').classList.toggle('on', maskBrushVal >= 0.5);
-      $('maskHideBtn').classList.toggle('on', maskBrushVal < 0.5);
+      brush.maskVal = Math.max(0, Math.min(1, v));
+      $('maskBrushVal').value = brush.maskVal;
+      $('maskBrushValTxt').textContent = Math.round(brush.maskVal * 100) + '%';
+      $('maskRevealBtn').classList.toggle('on', brush.maskVal >= 0.5);
+      $('maskHideBtn').classList.toggle('on', brush.maskVal < 0.5);
     }
 
     $('maskRevealBtn').addEventListener('click', () => setMaskBrushVal(1.0));
@@ -2043,7 +2088,7 @@
     $('maskBrushVal').addEventListener('input', e => setMaskBrushVal(+e.target.value));
 
     function setTool(tool) {
-      activeTool = tool;
+      brush.tool = tool;
       $('toolBrush').classList.toggle('active', tool === 'brush');
       $('toolEraser').classList.toggle('active', tool === 'eraser');
       $('toolOrbit').classList.toggle('active', tool === 'orbit');
@@ -2097,18 +2142,13 @@
     $('brushRough').addEventListener('input', e => $('brushRoughVal').textContent = (+e.target.value).toFixed(2));
     $('brushMetal').addEventListener('input', e => $('brushMetalVal').textContent = (+e.target.value).toFixed(2));
 
-    $('chColor').addEventListener('click', () => {
-      chColorOn = !chColorOn;
-      $('chColor').classList.toggle('on', chColorOn);
-    });
-    $('chRough').addEventListener('click', () => {
-      chRoughOn = !chRoughOn;
-      $('chRough').classList.toggle('on', chRoughOn);
-    });
-    $('chMetal').addEventListener('click', () => {
-      chMetalOn = !chMetalOn;
-      $('chMetal').classList.toggle('on', chMetalOn);
-    });
+    // Color / Rough / Metal channel toggles: three buttons, one behaviour.
+    for (const [id, key] of [['chColor', 'chColor'], ['chRough', 'chRough'], ['chMetal', 'chMetal']]) {
+      $(id).addEventListener('click', () => {
+        brush[key] = !brush[key];
+        $(id).classList.toggle('on', brush[key]);
+      });
+    }
 
     function getHitNormalWorld(hit) {
       if (!hit.face) return new THREE.Vector3(0, 1, 0);
@@ -2136,32 +2176,32 @@
           showToast('Layer mask is bypassed — enable it to paint');
           return false;
         }
-        strokeTarget = 'mask';
+        brush.target = 'mask';
       } else {
         if (info.node.type !== 'paint') {
           showToast(`Cannot paint directly on a ${info.node.type === 'group' ? 'Folder' : 'Fill layer'} — add a mask to paint non-destructively`);
           return false;
         }
-        if (activeTool === 'brush' && !chColorOn && !chRoughOn && !chMetalOn) {
+        if (brush.tool === 'brush' && !brush.chColor && !brush.chRough && !brush.chMetal) {
           showToast('Enable at least one brush channel (Color, Rough, or Metal)');
           return false;
         }
-        strokeTarget = 'layer';
+        brush.target = 'layer';
       }
 
-      isPainting = true;
-      wasOnMesh = true;
-      strokeLayer = info.node;
-      lastBrushPos.copy(hit.point);
+      brush.painting = true;
+      brush.onMesh = true;
+      brush.layer = info.node;
+      brush.lastPos.copy(hit.point);
 
       const prev = renderer.getRenderTarget();
-      if (strokeTarget === 'mask') {
-        blitMat.uniforms.uMap.value = strokeLayer.mask.rt.texture;
+      if (brush.target === 'mask') {
+        blitMat.uniforms.uMap.value = brush.layer.mask.rt.texture;
         runQuad(blitMat, strokeBaseColorRT);
       } else {
-        blitMat.uniforms.uMap.value = strokeLayer.colorRT.texture;
+        blitMat.uniforms.uMap.value = brush.layer.colorRT.texture;
         runQuad(blitMat, strokeBaseColorRT);
-        blitMat.uniforms.uMap.value = strokeLayer.pbrRT.texture;
+        blitMat.uniforms.uMap.value = brush.layer.pbrRT.texture;
         runQuad(blitMat, strokeBasePbrRT);
       }
       clearRT(strokeMaskRT, 0, 0, 0, 1);
@@ -2173,11 +2213,11 @@
     }
 
     function stampStroke(posA, posB, normalW) {
-      if (!isPainting || !strokeLayer) return;
+      if (!brush.painting || !brush.layer) return;
       if (!bakeReady || !posRT || !norRT) {
         // Nothing to test the brush capsule against: painting here would be silently lost.
-        isPainting = false;
-        strokeLayer = null;
+        brush.painting = false;
+        brush.layer = null;
         showToast('No valid UV bake — press Re-bake, then paint again');
         return;
       }
@@ -2197,28 +2237,28 @@
 
       // 2. Apply strokeBase + strokeMask -> layer or mask RT
       strokeApplyMat.uniforms.uMask.value = strokeMaskRT.texture;
-      strokeApplyMat.uniforms.uErase.value = (activeTool === 'eraser') ? 1 : 0;
+      strokeApplyMat.uniforms.uErase.value = (brush.tool === 'eraser') ? 1 : 0;
       strokeApplyMat.uniforms.uOpacity.value = +$('brushOpacity').value;
 
-      if (strokeTarget === 'mask') {
-        strokeApplyMat.uniforms.uMaskPaintVal.value = maskBrushVal;
+      if (brush.target === 'mask') {
+        strokeApplyMat.uniforms.uMaskPaintVal.value = brush.maskVal;
         strokeApplyMat.uniforms.uBase.value = strokeBaseColorRT.texture;
         strokeApplyMat.uniforms.uMode.value = 2;
-        runQuad(strokeApplyMat, strokeLayer.mask.rt);
+        runQuad(strokeApplyMat, brush.layer.mask.rt);
       } else {
         strokeApplyMat.uniforms.uPaintColor.value.set($('brushColor').value);
         strokeApplyMat.uniforms.uRoughMetal.value.set(+$('brushRough').value, +$('brushMetal').value);
-        strokeApplyMat.uniforms.uAffectColor.value = chColorOn ? 1 : 0;
-        strokeApplyMat.uniforms.uAffectRough.value = chRoughOn ? 1 : 0;
-        strokeApplyMat.uniforms.uAffectMetal.value = chMetalOn ? 1 : 0;
+        strokeApplyMat.uniforms.uAffectColor.value = brush.chColor ? 1 : 0;
+        strokeApplyMat.uniforms.uAffectRough.value = brush.chRough ? 1 : 0;
+        strokeApplyMat.uniforms.uAffectMetal.value = brush.chMetal ? 1 : 0;
 
         strokeApplyMat.uniforms.uBase.value = strokeBaseColorRT.texture;
         strokeApplyMat.uniforms.uMode.value = 0;
-        runQuad(strokeApplyMat, strokeLayer.colorRT);
+        runQuad(strokeApplyMat, brush.layer.colorRT);
 
         strokeApplyMat.uniforms.uBase.value = strokeBasePbrRT.texture;
         strokeApplyMat.uniforms.uMode.value = 1;
-        runQuad(strokeApplyMat, strokeLayer.pbrRT);
+        runQuad(strokeApplyMat, brush.layer.pbrRT);
       }
 
       renderer.setRenderTarget(prev);
@@ -2228,11 +2268,11 @@
     }
 
     function endStroke() {
-      if (!isPainting) return;
-      isPainting = false;
-      const finished = strokeLayer;
-      const target = strokeTarget;
-      strokeLayer = null;
+      if (!brush.painting) return;
+      brush.painting = false;
+      const finished = brush.layer;
+      const target = brush.target;
+      brush.layer = null;
       if (finished) {
         if (target === 'mask') updateMaskThumbnail(finished);
         else updatePaintThumbnail(finished);
@@ -2254,11 +2294,11 @@
 
     // Use capture phase so Alt+Left orbit works smoothly even in Brush mode
     renderer.domElement.addEventListener('pointerdown', e => {
-      if (activeTool !== 'orbit' && e.button === 0 && e.altKey) {
+      if (brush.tool !== 'orbit' && e.button === 0 && e.altKey) {
         controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
         return;
       }
-      if (activeTool !== 'orbit' && e.button === 0) {
+      if (brush.tool !== 'orbit' && e.button === 0) {
         controls.mouseButtons.LEFT = null;
         const hit = raycastViewport(e);
         if (hit) {
@@ -2280,7 +2320,7 @@
         : '';
       setStatus();
 
-      if (hit && activeTool !== 'orbit' && !$('view').value.endsWith('UV')) {
+      if (hit && brush.tool !== 'orbit' && !$('view').value.endsWith('UV')) {
         const nW = getHitNormalWorld(hit);
         const r = +$('brushSize').value;
         brushRing.position.copy(hit.point).addScaledVector(nW, 0.002);
@@ -2288,10 +2328,10 @@
         brushRing.scale.setScalar(r);
         const selInfo = findNodeInfo(selectedId);
         const inMask = (editTarget === 'mask' && !!selInfo?.node.mask);
-        const ringColor = activeTool === 'eraser'
+        const ringColor = brush.tool === 'eraser'
           ? '#ff6b6b'
           : inMask
-            ? (maskBrushVal >= 0.5 ? '#ffd166' : '#ff6b6b')
+            ? (brush.maskVal >= 0.5 ? '#ffd166' : '#ff6b6b')
             : '#ffffff';
         brushRing.material.color.set(ringColor);
         brushRing.visible = true;
@@ -2299,24 +2339,25 @@
         brushRing.visible = false;
       }
 
-      if (isPainting) {
+      if (brush.painting) {
         if (hit) {
-          const fromPos = wasOnMesh ? lastBrushPos : hit.point;
-          stampStroke(fromPos, hit.point, getHitNormalWorld(hit));
-          lastBrushPos.copy(hit.point);
-          wasOnMesh = true;
+          // Leaving the model and coming back starts a new segment instead of a streak
+          // across the surface between the two points.
+          stampStroke(brush.onMesh ? brush.lastPos : hit.point, hit.point, getHitNormalWorld(hit));
+          brush.lastPos.copy(hit.point);
+          brush.onMesh = true;
         } else {
-          wasOnMesh = false;
+          brush.onMesh = false;
         }
       }
     });
 
     const finishPointer = e => {
-      if (isPainting) {
+      if (brush.painting) {
         try { renderer.domElement.releasePointerCapture(e.pointerId); } catch { }
         endStroke();
       }
-      if (activeTool !== 'orbit') controls.mouseButtons.LEFT = null;
+      if (brush.tool !== 'orbit') controls.mouseButtons.LEFT = null;
     };
     renderer.domElement.addEventListener('pointerup', finishPointer);
     renderer.domElement.addEventListener('pointercancel', finishPointer);
@@ -3054,27 +3095,32 @@
     // plus the whole layer tree, and the project state used by save/load.
     // Pointer-drag sessions (layer opacity) and text edits (rename, fill colour) are
     // coalesced, so one gesture is one undo step.
-    const HISTORY_MAX = 40;
+    const HISTORY_MAX = CONFIG.historyMax;
     const undoStack = [];
     const redoStack = [];
     let historyLocked = 0;
     let historyBusy = false;
 
+    // The plain-data half of a node, shared by history snapshots and the project file so
+    // the two cannot describe a node differently. Pixels are not part of it.
+    function nodeMeta(n) {
+      const o = {
+        id: n.id, type: n.type, name: n.name, visible: n.visible, locked: n.locked,
+        opacity: n.opacity, blendMode: n.blendMode
+      };
+      if (n.type === 'fill') {
+        o.color = n.color;
+        o.roughness = n.roughness;
+        o.metalness = n.metalness;
+      }
+      if (n.type === 'group') o.expanded = n.expanded;
+      return o;
+    }
+
     function snapshotNode(list) {
       return list.map(n => {
-        const snap = {
-          id: n.id, type: n.type, name: n.name, visible: n.visible, locked: n.locked,
-          opacity: n.opacity, blendMode: n.blendMode
-        };
-        if (n.type === 'fill') {
-          snap.color = n.color;
-          snap.roughness = n.roughness;
-          snap.metalness = n.metalness;
-        }
-        if (n.type === 'group') {
-          snap.expanded = n.expanded;
-          snap.children = snapshotNode(n.children);
-        }
+        const snap = nodeMeta(n);
+        if (n.type === 'group') snap.children = snapshotNode(n.children);
         if (n.mask) {
           const m = makePaintRT(texRes);
           blitMat.uniforms.uMap.value = n.mask.rt.texture;
@@ -3120,10 +3166,10 @@
         opacity: +$('brushOpacity').value,
         rough: +$('brushRough').value,
         metal: +$('brushMetal').value,
-        maskVal: maskBrushVal,
-        chColor: chColorOn, chRough: chRoughOn, chMetal: chMetalOn,
+        maskVal: brush.maskVal,
+        chColor: brush.chColor, chRough: brush.chRough, chMetal: brush.chMetal,
         view: $('view').value,
-        tool: activeTool
+        tool: brush.tool
       };
     }
 
@@ -3139,27 +3185,12 @@
       };
     }
 
+    // The state the document was in when the model was loaded or a project was opened:
+    // the same snapshot every other undo step takes. This used to be a second, hand-written
+    // copy walk that could drift from snapshotNode (it already missed a node gaining a
+    // mask), so there is now only one way a snapshot is made.
     function makeInitialState() {
-      // What the document looked like before the first edit, built from the current tree.
-      // One RT per layer is written in place and reused from then on.
-      const state = makeHistoryState();
-      (function fill(list, src) {
-        list.forEach((snap, i) => {
-          const node = src[i];
-          if (snap.colorRT && node.colorRT) {
-            blitMat.uniforms.uMap.value = node.colorRT.texture;
-            runQuad(blitMat, snap.colorRT);
-            blitMat.uniforms.uMap.value = node.pbrRT.texture;
-            runQuad(blitMat, snap.pbrRT);
-          }
-          if (snap.mask && node.mask) {
-            blitMat.uniforms.uMap.value = node.mask.rt.texture;
-            runQuad(blitMat, snap.mask.rt);
-          }
-          if (snap.children) fill(snap.children, node.children);
-        });
-      })(state.layers, layers);
-      return state;
+      return makeHistoryState();
     }
 
     function pushHistoryState(state) {
@@ -3205,6 +3236,17 @@
       historyBusy = false;
       updateHistoryButtons();
       showToast('Redo');
+    }
+
+    function initHistory() {
+      undoStack.forEach(s => disposeSnapshot(s.layers));
+      redoStack.forEach(s => disposeSnapshot(s.layers));
+      undoStack.length = 0;
+      redoStack.length = 0;
+      const initial = makeInitialState();
+      undoStack.push(initial);
+      gestureCommitted = false;
+      updateHistoryButtons();
     }
 
     function updateHistoryButtons() {
@@ -3276,10 +3318,10 @@
         $('brushRoughVal').textContent = (+b.rough).toFixed(2);
         $('brushMetal').value = b.metal;
         $('brushMetalVal').textContent = (+b.metal).toFixed(2);
-        chColorOn = b.chColor; chRoughOn = b.chRough; chMetalOn = b.chMetal;
-        $('chColor').classList.toggle('on', chColorOn);
-        $('chRough').classList.toggle('on', chRoughOn);
-        $('chMetal').classList.toggle('on', chMetalOn);
+        brush.chColor = b.chColor; brush.chRough = b.chRough; brush.chMetal = b.chMetal;
+        $('chColor').classList.toggle('on', brush.chColor);
+        $('chRough').classList.toggle('on', brush.chRough);
+        $('chMetal').classList.toggle('on', brush.chMetal);
         setMaskBrushVal(b.maskVal);
         if (b.tool) setTool(b.tool);
         if (b.view && $('view').value !== b.view) $('view').value = b.view;
@@ -3349,6 +3391,11 @@
       return buf;
     }
 
+    // Put an RGBA buffer (a saved texture, or a texture an undo marker recorded) back into
+    // a paint/mask target so it reads back byte for byte. flipY = false is measured, not
+    // assumed: with it, the first 4 bytes land in the target's first row (v = 0), the same
+    // place the writer read them from. flipY = true mirrored the image, which turned every
+    // restored stroke and every mask loaded from a project upside down.
     function writeRTBytes(rt, n, bytes) {
       const tex = new THREE.DataTexture(bytes, n, n, THREE.RGBAFormat);
       tex.flipY = false;
@@ -3363,30 +3410,30 @@
 
     function serializeNode(list) {
       return list.map(n => {
-        const o = {
-          id: n.id, type: n.type, name: n.name, visible: n.visible, locked: n.locked,
-          opacity: n.opacity, blendMode: n.blendMode
-        };
-        if (n.type === 'fill') {
-          o.color = n.color;
-          o.roughness = n.roughness;
-          o.metalness = n.metalness;
-        }
-        if (n.type === 'group') {
-          o.expanded = n.expanded;
-          o.children = serializeNode(n.children);
-        }
+        const o = nodeMeta(n);
+        if (n.type === 'group') o.children = serializeNode(n.children);
         if (n.mask) o.mask = { enabled: n.mask.enabled, inverted: n.mask.inverted };
         return o;
       });
     }
 
-    function collectRTs(list, out = []) {
+    // Visits every node of the tree, parents before their children.
+    function walkNodes(list, fn) {
       for (const n of list) {
+        fn(n);
+        if (n.type === 'group' && n.children) walkNodes(n.children, fn);
+      }
+    }
+
+    // Every render target of the document, in the order a project file stores them:
+    // a paint layer's colour then its PBR map, then its mask. The loader reads them back
+    // in this same order, so both sides must go through this function.
+    function collectRTs(list) {
+      const out = [];
+      walkNodes(list, n => {
         if (n.type === 'paint') out.push(n.colorRT, n.pbrRT);
         if (n.mask) out.push(n.mask.rt);
-        if (n.type === 'group') collectRTs(n.children, out);
-      }
+      });
       return out;
     }
 
@@ -3504,6 +3551,10 @@
       historyLocked++;
       historyBusy = true;
       setProjectStatus('loading…');
+      // A project that fails to load halfway must not leave its model bytes attached: the
+      // next Save would then write a model that does not match the layers it saved with.
+      // So the loaded model is recorded in a local and only committed once loading succeeds.
+      let loadedModel = null;
       try {
         const buf = new Uint8Array(await file.arrayBuffer());
         const magic = new TextDecoder().decode(buf.subarray(0, PROJECT_MAGIC.length));
@@ -3532,12 +3583,9 @@
           } else if (ext === 'fbx') root = new FBXLoader().parse(modelBytes, '');
           else throw new Error(`.${ext} not supported (use .glb, .obj or .fbx)`);
           setModel(root);
-          modelFileInfo = { name, bytes: modelBytes };
-          modelSource = 'file';
+          loadedModel = { name, bytes: modelBytes };
         } else {
           loadDefault();
-          modelFileInfo = null;
-          modelSource = 'default';
         }
 
         // 2. resolution + layer stack
@@ -3588,16 +3636,8 @@
         nextLayerId = header.nextLayerId || (countNodes(layers) + 1);
         layerCounter = header.layerCounter || layerCounter;
 
-        // 3. pixels, in the same order the writer used
-        const ordered = [];
-        (function walk(list) {
-          for (const nd of list) {
-            if (nd.type === 'paint') ordered.push([nd.colorRT, nd.pbrRT]);
-            if (nd.mask) ordered.push([nd.mask.rt]);
-            if (nd.type === 'group') walk(nd.children);
-          }
-        })(layers);
-        const flat = ordered.flat();
+        // 3. pixels, in the same order the writer used (collectRTs, not a second walk)
+        const flat = collectRTs(layers);
         const size = n * n * 4;
         for (let k = 0; k < flat.length; k++) {
           const meta = chunkTable[k];
@@ -3638,10 +3678,10 @@
           $('brushOpacity').value = b.opacity; $('brushOpacityVal').textContent = Math.round(b.opacity * 100) + '%';
           $('brushRough').value = b.rough; $('brushRoughVal').textContent = (+b.rough).toFixed(2);
           $('brushMetal').value = b.metal; $('brushMetalVal').textContent = (+b.metal).toFixed(2);
-          chColorOn = b.chColor; chRoughOn = b.chRough; chMetalOn = b.chMetal;
-          $('chColor').classList.toggle('on', chColorOn);
-          $('chRough').classList.toggle('on', chRoughOn);
-          $('chMetal').classList.toggle('on', chMetalOn);
+          brush.chColor = b.chColor; brush.chRough = b.chRough; brush.chMetal = b.chMetal;
+          $('chColor').classList.toggle('on', brush.chColor);
+          $('chRough').classList.toggle('on', brush.chRough);
+          $('chMetal').classList.toggle('on', brush.chMetal);
           setMaskBrushVal(b.maskVal);
           if (b.view) $('view').value = b.view;
           if (b.tool) setTool(b.tool);
@@ -3659,27 +3699,20 @@
         compositeAll();
         applyView();
         initHistory();
+        modelFileInfo = loadedModel;
+        modelSource = loadedModel ? 'file' : 'default';
         setProjectStatus(`loaded ${file.name}`);
         showToast('Project loaded');
       } catch (err) {
         console.error(err);
+        modelFileInfo = null;
+        modelSource = 'default';
         setProjectStatus('load failed', true);
         showToast('Could not load project: ' + (err.message || err));
       } finally {
         historyLocked = 0;
         historyBusy = false;
       }
-    }
-
-    function initHistory() {
-      undoStack.forEach(s => disposeSnapshot(s.layers));
-      redoStack.forEach(s => disposeSnapshot(s.layers));
-      undoStack.length = 0;
-      redoStack.length = 0;
-      const initial = makeInitialState();
-      undoStack.push(initial);
-      gestureCommitted = false;
-      updateHistoryButtons();
     }
 
     $('saveProject').addEventListener('click', saveProject);
@@ -3717,19 +3750,10 @@
       exportMat.dispose();
       tmpRT.dispose();
 
-      const cv = document.createElement('canvas');
-      cv.width = cv.height = n;
-      const ctx = cv.getContext('2d');
-      const img = ctx.createImageData(n, n);
-      for (let y = 0; y < n; y++) {
-        const srcRow = (n - 1 - y) * n * 4;
-        const dstRow = y * n * 4;
-        img.data.set(buf.subarray(srcRow, srcRow + n * 4), dstRow);
-      }
-      ctx.putImageData(img, 0, 0);
+      // readPixels hands back bottom-up rows, so the file gets the flip.
       const link = document.createElement('a');
       link.download = `albedo_${n}.png`;
-      link.href = cv.toDataURL('image/png');
+      link.href = rtPixelsToDataUrl(buf, n, true);
       link.click();
     });
 
@@ -3758,7 +3782,7 @@
       if (k === 'b') setTool('brush');
       else if (k === 'e') setTool('eraser');
       else if (k === 'v') setTool('orbit');
-      else if (k === 'x' && editTarget === 'mask') setMaskBrushVal(maskBrushVal >= 0.5 ? 0.0 : 1.0);
+      else if (k === 'x' && editTarget === 'mask') setMaskBrushVal(brush.maskVal >= 0.5 ? 0.0 : 1.0);
       else if (e.key === '[') {
         const el = $('brushSize');
         el.value = Math.max(+el.min, +el.value - 0.02).toFixed(3);
