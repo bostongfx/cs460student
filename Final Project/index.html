@@ -1,0 +1,4804 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Little Painter</title>
+  <style>
+    :root {
+      --bg-app: #14161a;
+      --bg-panel: #1e2128;
+      --bg-card: #252932;
+      --bg-input: #17191f;
+      --bg-hover: #2d323d;
+      --bg-selected: #2c3e55;
+      --border: #303542;
+      --border-strong: #434a5c;
+      --text: #e2e6ef;
+      --text-dim: #8d96a8;
+      --accent: #e08a2b;
+      --accent-blue: #4c8bf5;
+      --danger: #d9534f;
+      --font: 12px system-ui, -apple-system, sans-serif;
+      --mono: 11px ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      height: 100%;
+      background: var(--bg-app);
+      color: var(--text);
+      font: var(--font);
+      overflow: hidden;
+      user-select: none;
+    }
+
+    #app {
+      display: grid;
+      grid-template-columns: 264px 1fr 310px;
+      grid-template-rows: 42px 1fr;
+      height: 100vh;
+      width: 100vw;
+      transition: grid-template-columns 0.16s ease;
+    }
+
+    /* Collapsing a dock gives its column to the viewport. The rail keeps a strip of the
+       panel visible so there is always something to click to bring it back. */
+    #app.left-collapsed {
+      grid-template-columns: 34px 1fr 310px;
+    }
+
+    #app.right-collapsed {
+      grid-template-columns: 264px 1fr 34px;
+    }
+
+    #app.left-collapsed.right-collapsed {
+      grid-template-columns: 34px 1fr 34px;
+    }
+
+    .dock {
+      transition: opacity 0.16s ease;
+    }
+
+    #app.left-collapsed #leftDock .panel-scroll,
+    #app.left-collapsed #leftDock .panel-header > :not(.dock-toggle),
+    #app.right-collapsed #rightDock .panel-scroll,
+    #app.right-collapsed #rightDock .layer-toolbar,
+    #app.right-collapsed #rightDock .panel-header > :not(.dock-toggle) {
+      display: none;
+    }
+
+    /* The collapsed rail: the header turned on its side. */
+    #app.left-collapsed #leftDock .panel-header,
+    #app.right-collapsed #rightDock .panel-header {
+      flex: 1;
+      padding: 8px 0;
+      flex-direction: column;
+      justify-content: flex-start;
+      gap: 10px;
+    }
+
+    #app.left-collapsed #leftDock .panel-header::after,
+    #app.right-collapsed #rightDock .panel-header::after {
+      content: attr(data-label);
+      writing-mode: vertical-rl;
+      text-orientation: mixed;
+      letter-spacing: 0.7px;
+    }
+
+    .dock-toggle {
+      flex: 0 0 auto;
+      width: 20px;
+      height: 20px;
+      padding: 0;
+      font-size: 11px;
+      line-height: 1;
+      color: var(--text-dim);
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 3px;
+    }
+
+    .dock-toggle:hover {
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+
+    /* The export menu lives in the top bar, which scrolls; lifting it above the docks keeps
+       it from being painted under the Layers panel. */
+    #topbar {
+      position: relative;
+      z-index: 60;
+    }
+
+    /* ---------- Top Bar ---------- */
+    #topbar {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 12px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-weight: 600;
+      font-size: 13px;
+      letter-spacing: 0.2px;
+      padding-right: 8px;
+      border-right: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+      background: linear-gradient(135deg, #e08a2b, #f0b254);
+      box-shadow: 0 0 8px #e08a2b66;
+    }
+
+    .tb-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding-right: 8px;
+      border-right: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    .tb-group:last-child {
+      border-right: none;
+      margin-left: auto;
+      padding-right: 0;
+    }
+
+    .tb-label {
+      color: var(--text-dim);
+      font-size: 11px;
+    }
+
+    select,
+    button,
+    input[type="text"],
+    input[type="number"] {
+      font: inherit;
+      color: var(--text);
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 4px 7px;
+      outline: none;
+    }
+
+    select:focus,
+    input[type="text"]:focus {
+      border-color: var(--accent-blue);
+    }
+
+    button {
+      background: var(--bg-card);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      transition: background 0.12s, border-color 0.12s;
+    }
+
+    button:hover:not(:disabled) {
+      background: var(--bg-hover);
+      border-color: var(--border-strong);
+    }
+
+    button:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+
+    button.active {
+      background: var(--accent);
+      color: #111;
+      border-color: #f0a44b;
+      font-weight: 600;
+    }
+
+    button.primary {
+      background: #2f5596;
+      border-color: #4c8bf5;
+    }
+
+    button.primary:hover:not(:disabled) {
+      background: #3b66b0;
+    }
+
+    /* The menu is placed by script against the button, in viewport coordinates, because the
+       top bar scrolls: an absolutely positioned menu inside a scrolling flex row can end up
+       off screen once the bar has scrolled, and its stacking against the docks is then a
+       guess. Fixed positioning puts it above everything, under the pointer, every time. */
+    .menu {
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 200;
+      min-width: 230px;
+      display: grid;
+      gap: 1px;
+      padding: 4px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+
+    .menu[hidden] {
+      display: none;
+    }
+
+    .menu button {
+      justify-content: flex-start;
+      border: 1px solid transparent;
+      background: transparent;
+      padding: 6px 9px;
+      text-align: left;
+    }
+
+    .menu button:hover:not(:disabled) {
+      background: var(--bg-hover);
+      border-color: transparent;
+    }
+
+    input[type="range"].slider-sm {
+      width: 92px;
+      padding: 0;
+    }
+
+    .swatches-row {
+      display: flex;
+      gap: 4px;
+      margin: 0;
+      padding: 0;
+      flex-wrap: nowrap;
+    }
+
+    .swatches-row button {
+      width: 16px;
+      height: 16px;
+      min-width: 16px;
+      padding: 0;
+      border-radius: 3px;
+      border: 1px solid var(--border-strong);
+    }
+
+    .swatches-row button.active {
+      outline: 1px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+    .menu-sep {
+      height: 1px;
+      margin: 3px 2px;
+      background: var(--border);
+    }
+
+    button.danger:hover:not(:disabled) {
+      background: #4e2326;
+      border-color: var(--danger);
+      color: #ffb8b6;
+    }
+
+    .file-btn {
+      position: relative;
+      overflow: hidden;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 4px 9px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .file-btn:hover {
+      background: var(--bg-hover);
+      border-color: var(--border-strong);
+    }
+
+    .file-btn input[type="file"] {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    /* ---------- Side Docks ---------- */
+    .dock {
+      background: var(--bg-panel);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    #leftDock {
+      border-right: 1px solid var(--border);
+    }
+
+    #rightDock {
+      border-left: 1px solid var(--border);
+    }
+
+    .panel-header {
+      padding: 8px 10px;
+      background: var(--bg-card);
+      border-bottom: 1px solid var(--border);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.7px;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .panel-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .section {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 9px;
+      display: grid;
+      gap: 8px;
+    }
+
+    .section-title {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-dim);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .ctrl-row {
+      display: grid;
+      grid-template-columns: 78px 1fr auto;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .ctrl-row label {
+      color: var(--text-dim);
+      font-size: 11px;
+    }
+
+    .ctrl-val {
+      font: var(--mono);
+      color: var(--text);
+      min-width: 36px;
+      text-align: right;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      margin: 0;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    input[type="color"] {
+      width: 100%;
+      height: 26px;
+      padding: 1px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      cursor: pointer;
+    }
+
+    .swatches {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 4px;
+    }
+
+    .swatch {
+      aspect-ratio: 1;
+      border-radius: 3px;
+      border: 1px solid #ffffff22;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .swatch:hover {
+      transform: scale(1.08);
+      border-color: #fff;
+    }
+
+    .channel-pills {
+      display: flex;
+      gap: 5px;
+    }
+
+    .channel-pills button {
+      flex: 1;
+      padding: 4px 0;
+      font-size: 11px;
+    }
+
+    .channel-pills button.on {
+      background: #2b4263;
+      border-color: var(--accent-blue);
+      color: #d6e6ff;
+      font-weight: 600;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 6px;
+    }
+
+    .btn-row>* {
+      flex: 1;
+    }
+
+    #status {
+      font: var(--mono);
+      color: #8cc4ff;
+      white-space: pre-wrap;
+      line-height: 1.45;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 8px;
+      min-height: 54px;
+    }
+
+    /* ---------- Center Viewport ---------- */
+    #viewportWrap {
+      position: relative;
+      overflow: hidden;
+      background: #16181d;
+    }
+
+    #viewportWrap canvas.gl-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+
+    #viewportWrap.orbit-mode canvas.gl-canvas {
+      cursor: grab;
+    }
+
+    #viewportHint {
+      position: absolute;
+      left: 10px;
+      bottom: 10px;
+      padding: 5px 9px;
+      border-radius: 5px;
+      background: #0d0f13cc;
+      border: 1px solid #ffffff16;
+      color: var(--text-dim);
+      font-size: 11px;
+      pointer-events: none;
+    }
+
+    #viewportToast {
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 6px 12px;
+      border-radius: 5px;
+      background: #2c2015ee;
+      border: 1px solid var(--accent);
+      color: #ffd59e;
+      font-size: 12px;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.18s;
+    }
+
+    #viewportToast.show {
+      opacity: 1;
+    }
+
+    #uvPanel {
+      position: absolute;
+      right: 12px;
+      bottom: 12px;
+      width: 300px;
+      background: #1a1d24ee;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 8px;
+      display: grid;
+      gap: 6px;
+      box-shadow: 0 10px 28px #0008;
+    }
+
+    #uvPanel[hidden] {
+      display: none;
+    }
+
+    #uvPanel canvas {
+      width: 100%;
+      aspect-ratio: 1;
+      border-radius: 4px;
+      display: block;
+    }
+
+    #uvBar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+
+    /* ---------- Layers Panel (Right Dock) ---------- */
+    .layer-toolbar {
+      display: flex;
+      gap: 4px;
+      padding: 7px 8px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-panel);
+      flex-wrap: wrap;
+    }
+
+    .layer-toolbar button {
+      padding: 4px 7px;
+      font-size: 11px;
+    }
+
+    .layer-props-bar {
+      display: grid;
+      grid-template-columns: 112px 1fr 38px;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 8px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-card);
+    }
+
+    #layerTree {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .layer-row {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 6px;
+      border-radius: 5px;
+      border: 1px solid transparent;
+      background: #232730;
+      cursor: pointer;
+      min-height: 40px;
+      transition: background 0.1s, border-color 0.1s;
+    }
+
+    .layer-row:hover {
+      background: var(--bg-hover);
+    }
+
+    .layer-row.selected {
+      background: var(--bg-selected);
+      border-color: var(--accent-blue);
+    }
+
+    .layer-row.ancestor-hidden {
+      opacity: 0.48;
+    }
+
+    .layer-row.drop-above {
+      box-shadow: inset 0 2px 0 0 var(--accent);
+    }
+
+    .layer-row.drop-below {
+      box-shadow: inset 0 -2px 0 0 var(--accent);
+    }
+
+    .layer-row.drop-inside {
+      background: #3a3022;
+      border-color: var(--accent);
+    }
+
+    .tree-indent {
+      display: flex;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    .tree-guide {
+      width: 14px;
+      height: 28px;
+      border-left: 1px solid #3a4050;
+      margin-left: 5px;
+    }
+
+    .caret-btn {
+      width: 18px;
+      height: 18px;
+      padding: 0;
+      border: none;
+      background: transparent;
+      color: var(--text-dim);
+      font-size: 11px;
+      flex-shrink: 0;
+    }
+
+    .caret-btn:hover {
+      color: var(--text);
+      background: #ffffff14;
+    }
+
+    .caret-spacer {
+      width: 18px;
+      flex-shrink: 0;
+    }
+
+    .vis-btn {
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      border-radius: 4px;
+      background: transparent;
+      border-color: transparent;
+      color: var(--text);
+      font-size: 13px;
+      flex-shrink: 0;
+    }
+
+    .vis-btn.off {
+      color: #555c6e;
+    }
+
+    .layer-thumb {
+      width: 30px;
+      height: 30px;
+      border-radius: 4px;
+      border: 1px solid var(--border-strong);
+      background-color: #1a1d24;
+      background-image:
+        linear-gradient(45deg, #262a34 25%, transparent 25%),
+        linear-gradient(-45deg, #262a34 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #262a34 75%),
+        linear-gradient(-45deg, transparent 75%, #262a34 75%);
+      background-size: 10px 10px;
+      background-position: 0 0, 0 5px, 5px -5px, -5px 0;
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+    }
+
+    .layer-thumb.active-target,
+    .layer-mask-thumb.active-target {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px var(--accent);
+    }
+
+    .mask-link {
+      font-size: 9px;
+      color: var(--text-dim);
+      margin: 0 -3px;
+      flex-shrink: 0;
+    }
+
+    .layer-mask-thumb {
+      width: 28px;
+      height: 28px;
+      border-radius: 4px;
+      border: 1px solid var(--border-strong);
+      background: #111;
+      flex-shrink: 0;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .layer-mask-thumb img {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .layer-mask-thumb.bypassed {
+      opacity: 0.45;
+    }
+
+    .layer-mask-thumb.bypassed::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(135deg, transparent 44%, #e05a4fee 46%, #e05a4fee 54%, transparent 56%);
+      pointer-events: none;
+    }
+
+    .mask-pill {
+      padding: 2px 6px;
+      border-radius: 3px;
+      background: #3a2d1b;
+      border: 1px solid var(--accent);
+      color: #ffd399;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+    }
+
+    button.on {
+      background: #2b4263;
+      border-color: var(--accent-blue);
+      color: #d6e6ff;
+      font-weight: 600;
+    }
+
+    .layer-thumb canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .layer-meta {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .layer-name {
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .layer-name-input {
+      width: 100%;
+      padding: 1px 4px;
+      font-size: 12px;
+    }
+
+    .layer-sub {
+      font-size: 10px;
+      color: var(--text-dim);
+      display: flex;
+      gap: 6px;
+    }
+
+    .lock-btn {
+      width: 20px;
+      height: 20px;
+      padding: 0;
+      border: none;
+      background: transparent;
+      color: var(--text-dim);
+      font-size: 11px;
+      opacity: 0.35;
+      flex-shrink: 0;
+    }
+
+    .layer-row:hover .lock-btn,
+    .lock-btn.locked {
+      opacity: 1;
+    }
+
+    .lock-btn.locked {
+      color: var(--accent);
+    }
+
+    .layer-footer {
+      display: flex;
+      gap: 4px;
+      padding: 7px 8px;
+      border-top: 1px solid var(--border);
+      background: var(--bg-card);
+    }
+
+    .layer-footer button {
+      flex: 1;
+      padding: 4px 5px;
+      font-size: 11px;
+    }
+
+    .empty-tree {
+      padding: 20px 12px;
+      text-align: center;
+      color: var(--text-dim);
+      border: 1px dashed var(--border);
+      border-radius: 6px;
+      margin: 6px;
+    }
+  </style>
+  <script type="importmap">
+  { "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  } }
+  </script>
+</head>
+
+<body>
+  <div id="app">
+    <!-- Top Bar -->
+    <header id="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span>Little Painter</span>
+      </div>
+
+      <div class="tb-group">
+        <label class="file-btn">Load Model
+          <input id="file" type="file" accept=".glb,.obj,.fbx">
+        </label>
+        <span class="tb-label">Mesh</span>
+        <select id="meshSel"></select>
+      </div>
+
+      <div class="tb-group">
+        <span class="tb-label">Tool</span>
+        <button id="toolBrush" class="active" title="Paint Brush (B)">Brush [B]</button>
+        <button id="toolEraser" title="Eraser (E)">Eraser [E]</button>
+        <button id="toolOrbit" title="Orbit / Navigate (V)">Orbit [V]</button>
+      </div>
+
+      <div class="tb-group">
+        <span class="tb-label">View</span>
+        <select id="view">
+          <option value="shaded">Shaded (PBR)</option>
+          <option value="pos3d">Baked position, on model</option>
+          <option value="nor3d">Baked normal, on model</option>
+          <option value="posUV">Baked position, flat UV space</option>
+          <option value="norUV">Baked normal, flat UV space</option>
+          <option value="albedoUV">Base Color, flat UV space</option>
+          <option value="roughUV">Roughness, flat UV space</option>
+          <option value="metalUV">Metalness, flat UV space</option>
+          <option value="maskUV">Selected Mask, flat UV space</option>
+        </select>
+        <span class="tb-label">Res</span>
+        <select id="res">
+          <option>512</option>
+          <option selected>1024</option>
+          <option>2048</option>
+        </select>
+        <button id="rebake">Re-bake</button>
+      </div>
+
+      <div class="tb-group">
+        <span class="tb-label">Light</span>
+        <input id="lightAngle" type="range" min="0" max="360" step="1" value="38"
+          title="Rotate the key light around the model" class="slider-sm">
+        <button id="lightAuto" title="Slowly orbit the light around the model">Auto</button>
+        <span class="tb-label">BG</span>
+        <div id="bgSwatches" class="swatches swatches-row"></div>
+        <input id="bgColor" type="color" value="#16181d" title="Viewport background colour">
+      </div>
+
+      <div class="tb-group">
+        <button id="undoBtn" title="Undo (Ctrl+Z)" disabled>&#8630; Undo</button>
+        <button id="redoBtn" title="Redo (Ctrl+Shift+Z / Ctrl+Y)" disabled>Redo &#8631;</button>
+      </div>
+
+      <div class="tb-group">
+        <button id="saveProject" title="Save the whole project (model, layers, masks, brush) as a file">Save Project</button>
+        <label class="file-btn" title="Load a .lpproj project file">Open Project
+          <input id="openProject" type="file" accept=".lpproj,.json">
+        </label>
+        <span id="projectStatus" class="tb-label"></span>
+      </div>
+
+      <div class="tb-group">
+        <button id="uvToggle">UV Window</button>
+        <div class="menu-wrap">
+          <button id="exportMenuBtn" class="primary" title="Export the composited textures as PNG">Export ▾</button>
+          <div id="exportMenu" class="menu" hidden>
+            <button data-export="albedo">Base Color</button>
+            <button data-export="roughness">Roughness</button>
+            <button data-export="metalness">Metalness</button>
+            <div class="menu-sep"></div>
+            <button data-export="orm">Packed ORM (occlusion / rough / metal)</button>
+            <button data-export="normal">Normal map (baked)</button>
+            <div class="menu-sep"></div>
+            <button data-export="all">All of them</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Left Dock: Brush & Active Layer Properties -->
+    <aside id="leftDock" class="dock">
+      <div class="panel-header" data-label="Properties">
+        <span>Properties</span>
+        <span id="toolBadge" style="color: var(--accent)">BRUSH</span>
+        <button id="leftDockToggle" class="dock-toggle" title="Collapse Properties (Ctrl+1)" aria-label="Collapse Properties">◀</button>
+      </div>
+      <div class="panel-scroll">
+        <section class="section">
+          <div class="section-title">
+            <span>Brush Settings</span>
+            <span id="paintTargetPill" class="mask-pill" style="display: none;">MASK MODE</span>
+          </div>
+          <div id="colorBrushWrap" style="display: grid; gap: 8px;">
+            <div class="ctrl-row">
+              <label for="brushColor">Color</label>
+              <input id="brushColor" type="color" value="#e05a36">
+              <span id="brushHex" class="ctrl-val">#e05a36</span>
+            </div>
+            <div class="swatches" id="swatches"></div>
+          </div>
+          <div id="maskBrushWrap" style="display: none; gap: 8px;">
+            <div class="channel-pills">
+              <button id="maskRevealBtn" class="on" title="Paint White to reveal (X)">White (Reveal)</button>
+              <button id="maskHideBtn" title="Paint Black to hide (X)">Black (Hide)</button>
+            </div>
+            <div class="ctrl-row">
+              <label for="maskBrushVal">Mask Val</label>
+              <input id="maskBrushVal" type="range" min="0" max="1" step="0.01" value="1">
+              <span id="maskBrushValTxt" class="ctrl-val">100%</span>
+            </div>
+          </div>
+          <div class="ctrl-row">
+            <label for="brushSize">Size</label>
+            <input id="brushSize" type="range" min="0.02" max="0.60" step="0.005" value="0.12">
+            <span id="brushSizeVal" class="ctrl-val">0.12</span>
+          </div>
+          <div class="ctrl-row">
+            <label for="brushHardness">Hardness</label>
+            <input id="brushHardness" type="range" min="0" max="1" step="0.01" value="0.65">
+            <span id="brushHardnessVal" class="ctrl-val">65%</span>
+          </div>
+          <div class="ctrl-row">
+            <label for="brushOpacity">Opacity</label>
+            <input id="brushOpacity" type="range" min="0.02" max="1" step="0.01" value="1">
+            <span id="brushOpacityVal" class="ctrl-val">100%</span>
+          </div>
+        </section>
+
+        <section id="materialChannelsSection" class="section">
+          <div class="section-title">Material Channels</div>
+          <div class="channel-pills">
+            <button id="chColor" class="on" title="Paint Base Color">Color</button>
+            <button id="chRough" class="on" title="Paint Roughness">Rough</button>
+            <button id="chMetal" class="on" title="Paint Metalness">Metal</button>
+          </div>
+          <div class="ctrl-row">
+            <label for="brushRough">Roughness</label>
+            <input id="brushRough" type="range" min="0" max="1" step="0.01" value="0.35">
+            <span id="brushRoughVal" class="ctrl-val">0.35</span>
+          </div>
+          <div class="ctrl-row">
+            <label for="brushMetal">Metalness</label>
+            <input id="brushMetal" type="range" min="0" max="1" step="0.01" value="0.00">
+            <span id="brushMetalVal" class="ctrl-val">0.00</span>
+          </div>
+        </section>
+
+        <section id="selectedPropsSection" class="section">
+          <div class="section-title">
+            <span id="selPropTitle">Active Layer</span>
+            <span id="selPropType" style="color: var(--accent-blue)">PAINT</span>
+          </div>
+          <div id="fillPropsWrap" style="display: none; gap: 8px;">
+            <div class="ctrl-row">
+              <label for="fillGenerator">Generator</label>
+              <select id="fillGenerator"></select>
+            </div>
+            <div class="ctrl-row">
+              <label for="fillColor">Color A</label>
+              <input id="fillColor" type="color" value="#c8ccd2">
+              <span id="fillHex" class="ctrl-val">#c8ccd2</span>
+            </div>
+            <div class="ctrl-row" id="fillColorBRow">
+              <label for="fillColorB">Color B</label>
+              <input id="fillColorB" type="color" value="#000000">
+              <span id="fillHexB" class="ctrl-val">#000000</span>
+            </div>
+            <div class="ctrl-row">
+              <label for="fillRough">Roughness A</label>
+              <input id="fillRough" type="range" min="0" max="1" step="0.01" value="0.50">
+              <span id="fillRoughVal" class="ctrl-val">0.50</span>
+            </div>
+            <div class="ctrl-row" id="fillRoughBRow">
+              <label for="fillRoughB">Roughness B</label>
+              <input id="fillRoughB" type="range" min="0" max="1" step="0.01" value="0.50">
+              <span id="fillRoughBVal" class="ctrl-val">0.50</span>
+            </div>
+            <div class="ctrl-row">
+              <label for="fillMetal">Metalness A</label>
+              <input id="fillMetal" type="range" min="0" max="1" step="0.01" value="0.00">
+              <span id="fillMetalVal" class="ctrl-val">0.00</span>
+            </div>
+            <div class="ctrl-row" id="fillMetalBRow">
+              <label for="fillMetalB">Metalness B</label>
+              <input id="fillMetalB" type="range" min="0" max="1" step="0.01" value="0.00">
+              <span id="fillMetalBVal" class="ctrl-val">0.00</span>
+            </div>
+            <div class="ctrl-row" id="fillScaleRow">
+              <label for="fillScale">Scale</label>
+              <input id="fillScale" type="range" min="1" max="64" step="1" value="8">
+              <span id="fillScaleVal" class="ctrl-val">8</span>
+            </div>
+            <div class="ctrl-row" id="fillContrastRow">
+              <label for="fillContrast">Contrast</label>
+              <input id="fillContrast" type="range" min="0" max="4" step="0.05" value="1">
+              <span id="fillContrastVal" class="ctrl-val">1.00</span>
+            </div>
+            <div class="ctrl-row" id="fillSeedRow">
+              <button id="fillRandomize" title="Re-roll the pattern">Randomize</button>
+            </div>
+          </div>
+          <div id="paintActionsWrap" class="btn-row">
+            <button id="fillWithBrush" title="Flood active paint layer with current brush color & PBR">Fill</button>
+            <button id="clearLayer" class="danger" title="Clear active paint layer to transparent">Clear</button>
+          </div>
+          <div id="groupHintWrap" style="display: none; color: var(--text-dim); font-size: 11px;">
+            Folder groups composite their children together. Add a mask to reveal or hide the entire folder
+            non-destructively.
+          </div>
+        </section>
+
+        <section id="maskSection" class="section">
+          <div class="section-title">
+            <span>Layer Mask</span>
+            <span id="maskStatusBadge" style="color: var(--text-dim)">NONE</span>
+          </div>
+          <div id="noMaskActions" class="btn-row">
+            <button id="propAddWhiteMask" title="Add White Mask (Reveal All)">+ White Mask</button>
+            <button id="propAddBlackMask" title="Add Black Mask (Hide All)">+ Black Mask</button>
+          </div>
+          <div id="hasMaskActions" style="display: none; gap: 6px;">
+            <div class="btn-row">
+              <button id="maskEditToggle" title="Switch brush target between Layer and Mask">Edit Mask</button>
+              <button id="maskEnableBtn" title="Temporarily bypass or enable this mask">Enabled</button>
+              <button id="maskInvertBtn" title="Non-destructively invert mask">Invert</button>
+            </div>
+            <div class="btn-row">
+              <button id="maskFillWhite" title="Fill mask with white (reveal all)">Fill White</button>
+              <button id="maskFillBlack" title="Fill mask with black (hide all)">Fill Black</button>
+              <button id="maskDeleteBtn" class="danger" title="Remove mask from layer">Delete</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="section">
+          <div class="section-title">Bake &amp; Surface Info</div>
+          <div id="status"></div>
+        </section>
+      </div>
+    </aside>
+
+    <!-- Center Viewport -->
+    <main id="viewportWrap">
+      <div id="viewportToast"></div>
+      <div id="viewportHint">Left-drag: Paint &bull; Right-drag / Alt+Left: Orbit &bull; Middle: Pan &bull; Wheel: Zoom
+        &bull; [ / ]: Size &bull; X: Swap W/B Mask</div>
+      <div id="uvPanel" hidden>
+        <div id="uvBar"><span>UV layout</span><button id="uvPop">Pop out</button></div>
+        <canvas id="uvCanvas" width="512" height="512"></canvas>
+      </div>
+    </main>
+
+    <!-- Right Dock: Layer Stack & Hierarchy -->
+    <aside id="rightDock" class="dock">
+      <div class="panel-header" data-label="Layers">
+        <span>Layers</span>
+        <span id="layerCount" style="font: var(--mono); color: var(--text-dim)">0</span>
+        <button id="rightDockToggle" class="dock-toggle" title="Collapse Layers (Ctrl+2)" aria-label="Collapse Layers">▶</button>
+      </div>
+
+      <div class="layer-toolbar">
+        <button id="addPaintBtn" title="Add Paint Layer above selection">+ Paint</button>
+        <button id="addFillBtn" title="Add Fill Layer above selection">+ Fill</button>
+        <button id="addGroupBtn" title="Add Folder Group">+ Folder</button>
+        <button id="addWhiteMaskBtn" title="Add White Mask (Reveal All)">+ W.Mask</button>
+        <button id="addBlackMaskBtn" title="Add Black Mask (Hide All)">+ B.Mask</button>
+        <button id="dupLayerBtn" title="Duplicate selected layer or folder">Dup</button>
+        <button id="delLayerBtn" class="danger" title="Delete selected layer or folder">Del</button>
+      </div>
+
+      <div class="layer-props-bar">
+        <select id="layerBlend" title="Layer Blend Mode">
+          <option value="normal">Normal</option>
+          <option value="multiply">Multiply</option>
+          <option value="screen">Screen</option>
+          <option value="overlay">Overlay</option>
+          <option value="add">Add</option>
+          <option value="darken">Darken</option>
+          <option value="lighten">Lighten</option>
+        </select>
+        <input id="layerOpacity" type="range" min="0" max="100" step="1" value="100" title="Layer Opacity">
+        <span id="layerOpacityVal" class="ctrl-val">100%</span>
+      </div>
+
+      <div id="layerTree"></div>
+
+      <div class="layer-footer">
+        <button id="moveUpBtn" title="Move layer up in stack">&#8593; Up</button>
+        <button id="moveDownBtn" title="Move layer down in stack">&#8595; Down</button>
+        <button id="nestBtn" title="Nest into adjacent folder">&#8594; Nest</button>
+        <button id="outdentBtn" title="Move out of parent folder">&#8592; Unnest</button>
+      </div>
+    </aside>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+    import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+    import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+    import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    /* ---------- Config ---------- */
+    // Numbers and colours that more than one part of the app has to agree on. A value used
+    // in exactly one place stays where it is used; these are the ones that were repeated.
+    const CONFIG = {
+      bgColor: 0x16181d,        // default viewport / clear colour
+      // Plain backgrounds, dark to light. The viewport clear and the model viewer both use
+      // this, so what you see while painting is what you get.
+      bgPresets: ['#16181d', '#2a2d33', '#3d4149', '#6b7280', '#a8aeb8', '#d8dade', '#f2f3f5', '#ffffff'],
+      baseColor: '#c8ccd2',     // the default fill colour and the empty-layer base coat
+      defaultRoughness: 0.5,    // roughness of a new fill layer, and of an empty paint layer
+      defaultMetalness: 0.0,
+      historyMax: 40,           // undo steps kept
+      bakeMin: 1024,            // smallest square the UV bake rasterises at
+      thumbSize: 32,            // layer thumbnail edge, in pixels
+      toastMs: 2000,
+      // Base Color is sRGB; Roughness and Metalness are linear data. The two are converted
+      // by different curves and mixing them up is why exports look washed out.
+      exportSrgb: true
+    };
+
+    const $ = id => document.getElementById(id);
+    const statusEl = $('status');
+    const viewportWrap = $('viewportWrap');
+    let bakeInfo = '', hitInfo = '';
+    const setStatus = () => statusEl.textContent = bakeInfo + (hitInfo ? '\n' + hitInfo : '');
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = $('viewportToast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), CONFIG.toastMs);
+    }
+
+    /* ---------- Renderer / Scene ---------- */
+    // Every "draw into a render target" call used to save the previous target by hand and
+    // then put the background colour back with its own setClearColor line. One forgotten
+    // line left the viewport black or transparent, so all of that goes through
+    // withRenderState() / withRenderTarget() (below resize) instead.
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(devicePixelRatio);
+    renderer.setClearColor(CONFIG.bgColor, 1);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.autoClear = false;
+    renderer.domElement.classList.add('gl-canvas');
+    viewportWrap.prepend(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+
+    // The key light orbits the model at a fixed height. Its distance only has to stay
+    // outside the model, since a directional light has no falloff.
+    const KEY_LIGHT_DIST = 6.2;
+    const KEY_LIGHT_HEIGHT = 4.2;
+    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+    scene.add(sun);
+
+    // The live viewport background. Every "clear back to the background" call uses bgColor,
+    // so changing it here changes the viewport, the UV views and the model viewer together.
+    // It is remembered with the dock layout: a background you picked is part of how you set
+    // the app up, not part of the model.
+    const LOOK_KEY = 'littlepainter.look';
+    const loadLook = () => {
+      try { return JSON.parse(localStorage.getItem(LOOK_KEY) || '{}'); } catch { return {}; }
+    };
+    const saveLook = patch => {
+      try { localStorage.setItem(LOOK_KEY, JSON.stringify({ ...loadLook(), ...patch })); } catch { }
+    };
+
+    const bgColor = new THREE.Color(CONFIG.bgColor);
+    function setBgColor(value, remember = true) {
+      bgColor.set(value);
+      renderer.setClearColor(bgColor, 1);
+      viewportWrap.style.background = `#${bgColor.getHexString()}`;
+      const picker = $('bgColor');
+      if (picker) picker.value = `#${bgColor.getHexString()}`;
+      for (const b of $('bgSwatches').children) {
+        b.classList.toggle('active', b.dataset.color.toLowerCase() === `#${bgColor.getHexString()}`);
+      }
+      if (remember) saveLook({ bg: `#${bgColor.getHexString()}` });
+    }
+
+    const lighting = { angle: 38, auto: false, speed: 12 }; // speed in degrees per second
+
+    function applyLightAngle(deg) {
+      lighting.angle = ((deg % 360) + 360) % 360;
+      const rad = THREE.MathUtils.degToRad(lighting.angle);
+      sun.position.set(
+        Math.sin(rad) * KEY_LIGHT_DIST,
+        KEY_LIGHT_HEIGHT,
+        Math.cos(rad) * KEY_LIGHT_DIST
+      );
+      sun.updateMatrixWorld();
+      // The slider is the record; storing the angle here as well raced with the restore on
+      // start-up, which put the old angle back over the saved one.
+      const slider = $('lightAngle');
+      if (slider && +slider.value !== Math.round(lighting.angle)) slider.value = Math.round(lighting.angle);
+    }
+    applyLightAngle(lighting.angle);
+
+    const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100);
+    camera.position.set(0, 0.8, 3.2);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+
+    function resize() {
+      const w = Math.max(1, viewportWrap.clientWidth);
+      const h = Math.max(1, viewportWrap.clientHeight);
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    new ResizeObserver(resize).observe(viewportWrap);
+    addEventListener('resize', resize);
+    resize();
+
+    // makeFloatRT already falls back to HalfFloatType when this is missing, so the app
+    // keeps working; say what actually happened instead of claiming float is required.
+    if (!renderer.extensions.has('EXT_color_buffer_float'))
+      console.info('No EXT_color_buffer_float: the UV bake uses HalfFloat targets instead.');
+
+    /* ---------- 3D Brush Ring Cursor ---------- */
+    const brushRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.90, 1.0, 48),
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85,
+        depthTest: false
+      })
+    );
+    brushRing.renderOrder = 999;
+    brushRing.visible = false;
+    scene.add(brushRing);
+
+    /* ---------- Render Target Helpers ---------- */
+    const makeFloatRT = n => new THREE.WebGLRenderTarget(n, n, {
+      type: renderer.extensions.has('EXT_color_buffer_float') ? THREE.FloatType : THREE.HalfFloatType,
+      format: THREE.RGBAFormat,
+      minFilter: THREE.NearestFilter,
+      magFilter: THREE.NearestFilter,
+      depthBuffer: false
+    });
+
+    const makePaintRT = n => new THREE.WebGLRenderTarget(n, n, {
+      type: THREE.UnsignedByteType,
+      format: THREE.RGBAFormat,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer: false
+    });
+
+    function clearRT(rt, r = 0, g = 0, b = 0, a = 0) {
+      const prev = renderer.getRenderTarget();
+      renderer.setRenderTarget(rt);
+      renderer.setClearColor(new THREE.Color(r, g, b), a);
+      renderer.clear();
+      renderer.setRenderTarget(prev);
+      renderer.setClearColor(bgColor, 1);
+    }
+
+    function clearRTLinear(rt, color, a = 1) {
+      const prev = renderer.getRenderTarget();
+      renderer.setRenderTarget(rt);
+      renderer.setClearColor(color, a);
+      renderer.clear();
+      renderer.setRenderTarget(prev);
+      renderer.setClearColor(bgColor, 1);
+    }
+
+    /* ---------- Fullscreen Quad GPU Pipeline ---------- */
+    const quadGeo = new THREE.PlaneGeometry(2, 2);
+    const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const quadScene = new THREE.Scene();
+    const quadMesh = new THREE.Mesh(quadGeo, null);
+    quadMesh.frustumCulled = false;
+    quadScene.add(quadMesh);
+
+    const quadVert = `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = vec4(position.xy, 0.0, 1.0);
+      }`;
+
+    function runQuad(material, targetRT) {
+      const prev = renderer.getRenderTarget();
+      quadMesh.material = material;
+      renderer.setRenderTarget(targetRT);
+      renderer.render(quadScene, quadCam);
+      renderer.setRenderTarget(prev);
+    }
+
+    // Rows, once, because getting this wrong mirrors the user's painting:
+    //  - A render target's row 0 is the bottom of the square it covers, which is UV v = 0.
+    //  - readRenderTargetPixels returns rows in that same order, and a canvas draws row 0
+    //    at the top. So a raw readback has to be flipped to look like the UV square.
+    //  - A DataTexture with flipY = false keeps row 0 at v = 0, exactly like a render
+    //    target, so a file's rows go in with no flip (writeRTBytes).
+    //  - three.js samples a texture given to a material with flipY = false, so the model's
+    //    view and the UV thumbnails need no flip either.
+    // Which is why blitMat (target -> target) and painters stay unflipped, and every
+    // readback goes out through rtPixelsToDataUrl(pixels, size, true).
+    const blitMat = new THREE.ShaderMaterial({
+      uniforms: { uMap: { value: null } },
+      vertexShader: quadVert,
+      fragmentShader: `
+        uniform sampler2D uMap;
+        varying vec2 vUv;
+        void main() { gl_FragColor = texture2D(uMap, vUv); }`
+    });
+
+    // Stroke mask accumulator (3D world-space capsule distance)
+    const maskStampMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uPrevMask: { value: null },
+        uPosMap: { value: null },
+        uNorMap: { value: null },
+        uBrushA: { value: new THREE.Vector3() },
+        uBrushB: { value: new THREE.Vector3() },
+        uBrushNor: { value: new THREE.Vector3(0, 1, 0) },
+        uRadius: { value: 0.12 },
+        uHardness: { value: 0.65 }
+      },
+      vertexShader: quadVert,
+      fragmentShader: `
+        uniform sampler2D uPrevMask;
+        uniform sampler2D uPosMap;
+        uniform sampler2D uNorMap;
+        uniform vec3 uBrushA;
+        uniform vec3 uBrushB;
+        uniform vec3 uBrushNor;
+        uniform float uRadius;
+        uniform float uHardness;
+        varying vec2 vUv;
+        void main() {
+          float prev = texture2D(uPrevMask, vUv).r;
+          vec4 pos = texture2D(uPosMap, vUv);
+          if (pos.a < 0.5) {
+            gl_FragColor = vec4(prev, 0.0, 0.0, 1.0);
+            return;
+          }
+          vec3 nor = normalize(texture2D(uNorMap, vUv).xyz);
+          float facing = smoothstep(-0.30, 0.15, dot(nor, uBrushNor));
+          vec3 pa = pos.xyz - uBrushA;
+          vec3 ba = uBrushB - uBrushA;
+          float baDot = dot(ba, ba);
+          float h = (baDot > 1e-10) ? clamp(dot(pa, ba) / baDot, 0.0, 1.0) : 0.0;
+          float d = length(pa - ba * h);
+          float t = clamp(d / max(uRadius, 1e-5), 0.0, 1.0);
+          float dab = (uHardness >= 0.995)
+            ? step(d, uRadius)
+            : (1.0 - smoothstep(uHardness * 0.99, 1.0, t));
+          dab *= facing;
+          gl_FragColor = vec4(max(prev, dab), 0.0, 0.0, 1.0);
+        }`
+    });
+
+    // Apply stroke mask onto strokeBase -> layer RT (Color, PBR, or Mask)
+    const strokeApplyMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uBase: { value: null },
+        uMask: { value: null },
+        uMode: { value: 0 }, // 0 = color, 1 = pbr (G=rough, B=metal), 2 = mask
+        uErase: { value: 0 },
+        uPaintColor: { value: new THREE.Color(0xe05a36) },
+        uRoughMetal: { value: new THREE.Vector2(0.35, 0.0) },
+        uMaskPaintVal: { value: 1.0 },
+        uOpacity: { value: 1.0 },
+        uAffectColor: { value: 1 },
+        uAffectRough: { value: 1 },
+        uAffectMetal: { value: 1 }
+      },
+      vertexShader: quadVert,
+      fragmentShader: `
+        uniform sampler2D uBase;
+        uniform sampler2D uMask;
+        uniform int uMode;
+        uniform int uErase;
+        uniform vec3 uPaintColor;
+        uniform vec2 uRoughMetal;
+        uniform float uMaskPaintVal;
+        uniform float uOpacity;
+        uniform int uAffectColor;
+        uniform int uAffectRough;
+        uniform int uAffectMetal;
+        varying vec2 vUv;
+        void main() {
+          vec4 base = texture2D(uBase, vUv);
+          float m = texture2D(uMask, vUv).r * uOpacity;
+          if (m <= 1e-4) {
+            gl_FragColor = base;
+            return;
+          }
+          if (uMode == 2) {
+            float targetVal = (uErase == 1) ? 0.0 : uMaskPaintVal;
+            float outM = mix(base.r, targetVal, m);
+            gl_FragColor = vec4(outM, outM, outM, 1.0);
+            return;
+          }
+          if (uErase == 1) {
+            gl_FragColor = vec4(base.rgb, base.a * (1.0 - m));
+            return;
+          }
+          if (uMode == 0) {
+            if (uAffectColor == 0) {
+              gl_FragColor = base;
+              return;
+            }
+            float outA = m + base.a * (1.0 - m);
+            vec3 outRGB = (outA > 1e-5)
+              ? (base.rgb * base.a * (1.0 - m) + uPaintColor * m) / outA
+              : vec3(0.0);
+            gl_FragColor = vec4(outRGB, outA);
+          } else {
+            float outA = m + base.a * (1.0 - m);
+            vec2 targetGB = uRoughMetal;
+            if (uAffectRough == 0) targetGB.x = (base.a > 1e-4) ? base.g : 0.5;
+            if (uAffectMetal == 0) targetGB.y = (base.a > 1e-4) ? base.b : 0.0;
+            vec2 outGB = (outA > 1e-5)
+              ? (base.gb * base.a * (1.0 - m) + targetGB * m) / outA
+              : vec2(0.5, 0.0);
+            gl_FragColor = vec4(0.0, outGB.x, outGB.y, outA);
+          }
+        }`
+    });
+
+    // Composite shader (layer or fill over base, supporting Photoshop blend modes + optional mask)
+    const compositeMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uBase: { value: null },
+        uTop: { value: null },
+        uTopPbr: { value: null },
+        uMask: { value: null },
+        uHasMask: { value: 0 },
+        uMaskInvert: { value: 0 },
+        uIsFill: { value: 0 },
+        uMode: { value: 0 }, // 0 = color, 1 = pbr
+        uBlend: { value: 0 }, // 0 normal, 1 multiply, 2 screen, 3 overlay, 4 add, 5 darken, 6 lighten
+        uOpacity: { value: 1.0 },
+        uFillColor: { value: new THREE.Color(0xc8ccd2) },
+        uFillRM: { value: new THREE.Vector2(0.5, 0.0) }
+      },
+      vertexShader: quadVert,
+      fragmentShader: `
+        uniform sampler2D uBase;
+        uniform sampler2D uTop;
+        uniform sampler2D uTopPbr;
+        uniform sampler2D uMask;
+        uniform int uHasMask;
+        uniform int uMaskInvert;
+        uniform int uIsFill;
+        uniform int uMode;
+        uniform int uBlend;
+        uniform float uOpacity;
+        uniform vec3 uFillColor;
+        uniform vec2 uFillRM;
+        varying vec2 vUv;
+
+        vec3 applyBlend(vec3 b, vec3 s, int mode) {
+          if (mode == 1) return b * s;
+          if (mode == 2) return 1.0 - (1.0 - b) * (1.0 - s);
+          if (mode == 3) {
+            return vec3(
+              b.r < 0.5 ? 2.0 * b.r * s.r : 1.0 - 2.0 * (1.0 - b.r) * (1.0 - s.r),
+              b.g < 0.5 ? 2.0 * b.g * s.g : 1.0 - 2.0 * (1.0 - b.g) * (1.0 - s.g),
+              b.b < 0.5 ? 2.0 * b.b * s.b : 1.0 - 2.0 * (1.0 - b.b) * (1.0 - s.b)
+            );
+          }
+          if (mode == 4) return min(b + s, vec3(1.0));
+          if (mode == 5) return min(b, s);
+          if (mode == 6) return max(b, s);
+          return s;
+        }
+
+        void main() {
+          vec4 base = texture2D(uBase, vUv);
+          // A layer that carries its own textures (a paint layer, or a generator baked into
+          // fillGenRT) supplies colour and roughness/metalness separately: the colour from
+          // uTop, the material from uTopPbr. Reading both from uTop put the layer's colour
+          // into the material channels, so the roughness and metalness sliders looked like
+          // they were recolouring the layer.
+          //
+          // Why not just read the right channels out of one texture? This driver treats any
+          // uniform whose swizzle touches green or blue in one branch as touching it in every
+          // branch, so the colour pass came out with r==g (a colour) and the material pass
+          // came out with the colour's green (a second colour). Two textures, one uniform
+          // per pass, is what actually holds.
+          vec4 top = (uIsFill == 1)
+            ? ((uMode == 0) ? vec4(uFillColor, 1.0) : vec4(0.0, uFillRM.x, uFillRM.y, 1.0))
+            : texture2D(uTop, vUv);
+
+          float maskVal = 1.0;
+          if (uHasMask == 1) {
+            maskVal = texture2D(uMask, vUv).r;
+            if (uMaskInvert == 1) maskVal = 1.0 - maskVal;
+          }
+
+          float as = top.a * uOpacity * maskVal;
+          if (as <= 1e-4) {
+            gl_FragColor = base;
+            return;
+          }
+          float ab = base.a;
+          float ar = as + ab * (1.0 - as);
+          if (uMode == 0) {
+            vec3 blended = applyBlend(clamp(base.rgb, 0.0, 1.0), clamp(top.rgb, 0.0, 1.0), uBlend);
+            vec3 num = (1.0 - ab) * as * top.rgb + (1.0 - as) * ab * base.rgb + ab * as * blended;
+            vec3 outRGB = (ar > 1e-5) ? (num / ar) : vec3(0.0);
+            gl_FragColor = vec4(outRGB, ar);
+          } else {
+            // The PBR pass reads its own texture: a paint layer's pbrRT, or a generator's
+            // texture, whose green and blue are roughness and metalness.
+            vec4 topPbr = (uIsFill == 1) ? top : texture2D(uTopPbr, vUv);
+            vec2 outGB = (ar > 1e-5)
+              ? ((1.0 - as) * ab * base.gb + as * topPbr.gb) / ar
+              : vec2(0.5, 0.0);
+            gl_FragColor = vec4(0.0, outGB.x, outGB.y, ar);
+          }
+        }`
+    });
+
+    // Fill-layer generators: the pattern a fill layer paints instead of one flat colour.
+    // Every generator writes two values: the colour (rgb) and a roughness/metalness pair
+    // (gb), so a single fill can be "dirty metal" rather than one value per channel. The
+    // two colours are mixed by the pattern's own amount, which is why a generator needs no
+    // second fill layer on top of a colour.
+    const generatorMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uGen: { value: 0 },
+        uColorA: { value: new THREE.Color(0xffffff) },
+        uColorB: { value: new THREE.Color(0x000000) },
+        uRoughA: { value: 0.5 },
+        uMetalA: { value: 0.0 },
+        uRoughB: { value: 0.5 },
+        uMetalB: { value: 0.0 },
+        uScale: { value: 8.0 },
+        uContrast: { value: 1.0 },
+        uSeed: { value: new THREE.Vector2(0, 0) },
+        // UVs remapped into each island's own box, so the gradients run across every island
+        // instead of once across the whole map.
+        uIslandMap: { value: null },
+        uIslandCover: { value: null },
+        uUseIslands: { value: 0 }
+      },
+      vertexShader: quadVert,
+      fragmentShader: `
+        uniform int uGen;
+        uniform vec3 uColorA;
+        uniform vec3 uColorB;
+        uniform float uRoughA;
+        uniform float uMetalA;
+        uniform float uRoughB;
+        uniform float uMetalB;
+        uniform float uScale;
+        uniform float uContrast;
+        uniform vec2 uSeed;
+        uniform sampler2D uIslandMap;
+        uniform sampler2D uIslandCover;
+        uniform int uUseIslands;
+        varying vec2 vUv;
+
+        // Cheap value noise. Good enough for grunge and fabric, and it has no texture to load.
+        float hash(vec2 p) {
+          return fract(sin(dot(p + uSeed, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+        float noise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+                     mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+        }
+        float fbm(vec2 p) {
+          float v = 0.0, a = 0.5;
+          for (int i = 0; i < 5; i++) {
+            v += a * noise(p);
+            p *= 2.03;
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        void main() {
+          vec2 uv = vUv * uScale;
+          vec4 islandTex = (uUseIslands == 1) ? texture2D(uIslandMap, vUv) : vec4(vUv, 0.0, 1.0);
+          vec2 ivUv = islandTex.rg;
+          // Nothing drawn under this texel: leave colour A flat rather than grading empty space.
+          if (uUseIslands == 1) {
+            float cover = texture2D(uIslandCover, vUv).r;
+            if (cover < 0.5) ivUv = vec2(0.0, 0.0);
+          }
+          float m = 0.0;   // 0 = colour A, 1 = colour B
+          // Scale multiplies the UVs, so a 1-cell pattern at scale 1 has one cell across the
+          // whole map. Checker and stripes use the cell index directly for the same reason.
+          if (uGen == 0) {
+            m = 0.0;                                       // flat colour
+          } else if (uGen == 1) {
+            m = noise(uv);                                 // fine noise
+          } else if (uGen == 2) {
+            m = fbm(uv * 0.5);                             // grunge / clouds
+          } else if (uGen == 3) {
+            m = mod(floor(uv.x) + floor(uv.y), 2.0);       // checker
+          } else if (uGen == 4) {
+            m = fract(uv.x);                               // stripes
+          } else if (uGen == 5) {
+            m = fract(uv.x + uv.y);                        // diagonal stripes
+          } else if (uGen == 6) {
+            m = ivUv.y;                                    // vertical gradient
+          } else if (uGen == 7) {
+            m = length(ivUv - 0.5) * 2.0;                  // radial gradient
+          } else if (uGen == 8) {
+            // Fabric: a woven thread pattern, from two offset sine waves.
+            float wx = sin(uv.x * 6.28318) * 0.5 + 0.5;
+            float wy = sin(uv.y * 6.28318) * 0.5 + 0.5;
+            m = mix(wx, wy, step(0.5, fract((floor(uv.x) + floor(uv.y)) * 0.5)));
+          } else if (uGen == 9) {
+            // Bricks: mortar lines around rectangular cells.
+            vec2 b = vec2(uv.x, uv.y * 2.0);
+            b.x += 0.5 * mod(floor(b.y), 2.0);
+            vec2 f = fract(b);
+            float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
+            m = 1.0 - smoothstep(0.02, 0.06, edge);
+          }
+          m = clamp((m - 0.5) * uContrast + 0.5, 0.0, 1.0);
+          float rgh = mix(uRoughA, uRoughB, m);
+          float mtl = mix(uMetalA, uMetalB, m);
+          // A four-argument vec4() with anything but literals in it is miscompiled by the
+          // ANGLE/D3D backend this runs on ("constructor: too many arguments", pointing at
+          // the last line), so the result is built from a two-argument constructor and then
+          // written channel by channel. Two arguments always compile.
+          // The colour has to be the value mixed by m, not uniform A: with uColorA in the
+          // constructor every generator came out as a flat colour and only roughness and
+          // metalness varied.
+          vec3 rgb = mix(uColorA, uColorB, m);
+          vec4 outColor = vec4(rgb, rgh);
+          outColor.b = mtl;
+          gl_FragColor = outColor;
+        }`
+    });
+
+    // Thumbnail shaders: the same orientation as the model's own view, so pixelsToThumbUrl()
+    // only has to turn the readback's bottom-up rows into an ordinary image.
+    const thumbMat = new THREE.ShaderMaterial({
+      uniforms: { uMap: { value: null } },
+      vertexShader: quadVert,
+      fragmentShader: `
+        uniform sampler2D uMap;
+        varying vec2 vUv;
+        void main() {
+          vec4 t = texture2D(uMap, vUv);
+          vec2 cell = floor(vUv * 6.0);
+          float chk = mod(cell.x + cell.y, 2.0) * 0.10 + 0.16;
+          vec3 srgb = pow(clamp(t.rgb, 0.0, 1.0), vec3(1.0 / 2.2));
+          gl_FragColor = vec4(mix(vec3(chk), srgb, t.a), 1.0);
+        }`
+    });
+
+    const maskThumbMat = new THREE.ShaderMaterial({
+      uniforms: { uMap: { value: null }, uInvert: { value: 0 } },
+      vertexShader: quadVert,
+      fragmentShader: `
+        uniform sampler2D uMap;
+        uniform int uInvert;
+        varying vec2 vUv;
+        void main() {
+          float v = texture2D(uMap, vUv).r;
+          if (uInvert == 1) v = 1.0 - v;
+          gl_FragColor = vec4(vec3(v), 1.0);
+        }`
+    });
+
+    const white1x1Tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    white1x1Tex.needsUpdate = true;
+
+    const BLEND_INDEX = {
+      normal: 0,
+      multiply: 1,
+      screen: 2,
+      overlay: 3,
+      add: 4,
+      darken: 5,
+      lighten: 6,
+      passthrough: 0
+    };
+
+    /* ---------- Shared Scratch / Composite RTs ---------- */
+    let texRes = +$('res').value;
+    let posRT = null, norRT = null;
+    let compColorRT = null, compPbrRT = null;
+    let scratchColorRT = null, scratchPbrRT = null;
+    let strokeBaseColorRT = null, strokeBasePbrRT = null;
+    let strokeMaskRT = null, scratchMaskRT = null;
+    // UVs remapped into each island's own box, so a gradient runs across one island rather
+    // than once across the whole map. Alpha is 0 where nothing was drawn.
+    let uvRT = null;
+    // 1 where the model's UVs cover a texel, 0 elsewhere. Kept apart from uvRT because a
+    // float render target's RGBA clear never reaches 0, so its alpha cannot mark coverage.
+    let uvCoverRT = null;
+    // A fill layer that generates a pattern is baked into this one target on demand, and the
+    // compositor then treats it exactly like a paint layer's texture.
+    let fillGenRT = null;
+    const groupPool = []; // per-depth [colorRT, pbrRT]
+    const THUMB = CONFIG.thumbSize;
+    const thumbRT = makePaintRT(THUMB);
+    const thumbPixels = new Uint8Array(THUMB * THUMB * 4);
+
+    // Painted PBR material applied to active meshes in Shaded view
+    const pbrDefault = new THREE.MeshStandardMaterial({
+      color: CONFIG.baseColor,
+      metalness: CONFIG.defaultMetalness,
+      roughness: CONFIG.defaultRoughness,
+      side: THREE.DoubleSide
+    });
+    const pbrPaintMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 1.0,
+      metalness: 1.0,
+      side: THREE.DoubleSide
+    });
+
+    function allocSharedRTs(n) {
+      texRes = n;
+      [
+        compColorRT, compPbrRT,
+        scratchColorRT, scratchPbrRT,
+        strokeBaseColorRT, strokeBasePbrRT,
+        strokeMaskRT, scratchMaskRT
+      ].forEach(rt => rt?.dispose());
+
+      compColorRT = makePaintRT(n);
+      compPbrRT = makePaintRT(n);
+      scratchColorRT = makePaintRT(n);
+      scratchPbrRT = makePaintRT(n);
+      strokeBaseColorRT = makePaintRT(n);
+      strokeBasePbrRT = makePaintRT(n);
+      strokeMaskRT = makePaintRT(n);
+      if (!fillGenRT || fillGenRT.width !== n) {
+        fillGenRT?.dispose();
+        fillGenRT = makePaintRT(n);
+      }
+      scratchMaskRT = makePaintRT(n);
+
+      while (groupPool.length) {
+        const pair = groupPool.pop();
+        pair[0].dispose();
+        pair[1].dispose();
+      }
+
+      pbrPaintMat.map = compColorRT.texture;
+      pbrPaintMat.roughnessMap = compPbrRT.texture;
+      pbrPaintMat.metalnessMap = compPbrRT.texture;
+      pbrPaintMat.needsUpdate = true;
+    }
+
+    function getGroupRT(depth) {
+      while (groupPool.length <= depth) {
+        groupPool.push([makePaintRT(texRes), makePaintRT(texRes)]);
+      }
+      return groupPool[depth];
+    }
+
+    allocSharedRTs(texRes);
+
+    /* ---------- Layer Hierarchy State ---------- */
+    let nextLayerId = 1;
+    let layerCounter = { paint: 1, fill: 1, group: 1 };
+    let layers = []; // bottom-to-top tree
+    let selectedId = null;
+    let editTarget = 'layer'; // 'layer' | 'mask'
+
+    function createMask(initialVal = 1.0) {
+      const rt = makePaintRT(texRes);
+      clearRT(rt, initialVal, initialVal, initialVal, 1);
+      return {
+        rt,
+        enabled: true,
+        inverted: false,
+        thumbUrl: null
+      };
+    }
+
+    function createPaintLayer(name) {
+      const colorRT = makePaintRT(texRes);
+      const pbrRT = makePaintRT(texRes);
+      clearRT(colorRT, 0, 0, 0, 0);
+      clearRT(pbrRT, 0, 0.5, 0, 0);
+      return {
+        id: nextLayerId++,
+        type: 'paint',
+        name: name || `Paint Layer ${layerCounter.paint++}`,
+        visible: true,
+        locked: false,
+        opacity: 1,
+        blendMode: 'normal',
+        mask: null,
+        colorRT,
+        pbrRT,
+        thumbUrl: null
+      };
+    }
+
+    // A fill layer is either one flat colour (generator 0) or a procedural pattern that mixes
+    // two colours and two roughness/metalness pairs.
+    const GENERATORS = [
+      { id: 0, label: 'Flat colour' },
+      { id: 1, label: 'Noise' },
+      { id: 2, label: 'Grunge' },
+      { id: 3, label: 'Checker' },
+      { id: 4, label: 'Stripes' },
+      { id: 5, label: 'Diagonal stripes' },
+      { id: 6, label: 'Gradient (V)' },
+      { id: 7, label: 'Gradient (radial)' },
+      { id: 8, label: 'Fabric weave' },
+      { id: 9, label: 'Bricks' }
+    ];
+
+    function createFillLayer(name, color = CONFIG.baseColor, roughness = CONFIG.defaultRoughness, metalness = CONFIG.defaultMetalness) {
+      return {
+        id: nextLayerId++,
+        type: 'fill',
+        name: name || `Fill Layer ${layerCounter.fill++}`,
+        visible: true,
+        locked: false,
+        opacity: 1,
+        blendMode: 'normal',
+        mask: null,
+        color,
+        roughness,
+        metalness,
+        // Generator settings. B starts equal to A, so switching a pattern on changes the
+        // colour only: moving the colour sliders must never drag roughness or metalness
+        // around with it.
+        generator: 0,
+        colorB: '#000000',
+        roughnessB: roughness,
+        metalnessB: metalness,
+        scale: 8,
+        contrast: 1,
+        seed: [0, 0]
+      };
+    }
+
+    function createGroup(name) {
+      return {
+        id: nextLayerId++,
+        type: 'group',
+        name: name || `Folder ${layerCounter.group++}`,
+        visible: true,
+        locked: false,
+        opacity: 1,
+        blendMode: 'passthrough',
+        mask: null,
+        expanded: true,
+        children: []
+      };
+    }
+
+    function disposeNodeRTs(node) {
+      node.mask?.rt?.dispose();
+      if (node.type === 'paint') {
+        node.colorRT?.dispose();
+        node.pbrRT?.dispose();
+      } else if (node.type === 'group') {
+        node.children.forEach(disposeNodeRTs);
+      }
+    }
+
+    function resizeLayerRTs(nodes, newRes) {
+      for (const node of nodes) {
+        if (node.mask) {
+          const oldM = node.mask.rt;
+          const newM = makePaintRT(newRes);
+          blitMat.uniforms.uMap.value = oldM.texture;
+          runQuad(blitMat, newM);
+          oldM.dispose();
+          node.mask.rt = newM;
+        }
+        if (node.type === 'paint') {
+          const oldC = node.colorRT, oldP = node.pbrRT;
+          const newC = makePaintRT(newRes), newP = makePaintRT(newRes);
+          blitMat.uniforms.uMap.value = oldC.texture;
+          runQuad(blitMat, newC);
+          blitMat.uniforms.uMap.value = oldP.texture;
+          runQuad(blitMat, newP);
+          oldC.dispose();
+          oldP.dispose();
+          node.colorRT = newC;
+          node.pbrRT = newP;
+        } else if (node.type === 'group') {
+          resizeLayerRTs(node.children, newRes);
+        }
+      }
+    }
+
+    function findNodeInfo(id, list = layers, parent = null, ancestorHidden = false, ancestorLocked = false) {
+      for (let i = 0; i < list.length; i++) {
+        const node = list[i];
+        const effHidden = ancestorHidden || !node.visible;
+        const effLocked = ancestorLocked || node.locked;
+        if (node.id === id) {
+          return { node, list, index: i, parent, ancestorHidden, ancestorLocked, effHidden, effLocked };
+        }
+        if (node.type === 'group') {
+          const found = findNodeInfo(id, node.children, node, effHidden, effLocked);
+          if (found) return found;
+        }
+      }
+      return null;
+    }
+
+    function isDescendant(possibleParent, targetId) {
+      if (possibleParent.id === targetId) return true;
+      if (possibleParent.type !== 'group') return false;
+      return possibleParent.children.some(c => isDescendant(c, targetId));
+    }
+
+    function countNodes(list = layers) {
+      let c = 0;
+      for (const n of list) {
+        c++;
+        if (n.type === 'group') c += countNodes(n.children);
+      }
+      return c;
+    }
+
+    function resetLayerStack() {
+      layers.forEach(disposeNodeRTs);
+      layers = [];
+      layerCounter = { paint: 1, fill: 1, group: 1 };
+
+      const baseFolder = createGroup('Base Materials');
+      const baseCoat = createFillLayer('Base Coat', '#c8ccd2', 0.50, 0.00);
+      baseFolder.children.push(baseCoat);
+
+      const paint1 = createPaintLayer('Paint Layer 1');
+      layers.push(baseFolder, paint1);
+      selectedId = paint1.id;
+      editTarget = 'layer';
+
+      renderLayerTree();
+      updateSelectedPropsUI();
+      updatePaintThumbnail(paint1);
+      compositeAll();
+    }
+
+    /* ---------- GPU Compositor ---------- */
+    // One composite pass: copy the target into a scratch buffer (the shader cannot read and
+    // write the same texture) and blend one source on top of it. The colour pass and the
+    // PBR pass differ only in these values, so they share this setup.
+    function compositePass({ target, scratch, srcTex, srcPbrTex, mask, isFill, mode, blend, opacity, fillColor, fillRM }) {
+      blitMat.uniforms.uMap.value = target.texture;
+      runQuad(blitMat, scratch);
+      compositeMat.uniforms.uBase.value = scratch.texture;
+      compositeMat.uniforms.uTop.value = srcTex;
+      // The colour pass reads only uTop, the PBR pass only uTopPbr, so each gets exactly the
+      // texture it needs and neither can pick up the other's channels.
+      compositeMat.uniforms.uTopPbr.value = srcPbrTex ?? srcTex;
+      compositeMat.uniforms.uMask.value = mask ? mask.tex : white1x1Tex;
+      compositeMat.uniforms.uHasMask.value = mask ? 1 : 0;
+      compositeMat.uniforms.uMaskInvert.value = mask && mask.inverted ? 1 : 0;
+      compositeMat.uniforms.uIsFill.value = isFill ? 1 : 0;
+      compositeMat.uniforms.uMode.value = mode;
+      compositeMat.uniforms.uBlend.value = blend;
+      compositeMat.uniforms.uOpacity.value = opacity;
+      if (fillColor) compositeMat.uniforms.uFillColor.value.set(fillColor);
+      if (fillRM) compositeMat.uniforms.uFillRM.value.set(fillRM[0], fillRM[1]);
+      runQuad(compositeMat, target);
+    }
+
+    function blendIntoPair(targetColor, targetPbr, srcColorTex, srcPbrTex, isFill, blendMode, opacity, fillColor, fillRough, fillMetal, mask) {
+      const hasMask = !!(mask && mask.enabled);
+      const maskInfo = hasMask ? { tex: mask.rt.texture, inverted: !!mask.inverted } : null;
+
+      // Pass 1: Color
+      compositePass({
+        target: targetColor, scratch: scratchColorRT, srcTex: srcColorTex,
+        mask: maskInfo, isFill, mode: 0, blend: BLEND_INDEX[blendMode] ?? 0,
+        opacity, fillColor
+      });
+      // Pass 2: PBR (Roughness + Metalness), which never blends with a mode
+      compositePass({
+        target: targetPbr, scratch: scratchPbrRT, srcTex: srcPbrTex,
+        mask: maskInfo, isFill, mode: 1, blend: 0,
+        opacity, fillRM: [fillRough, fillMetal]
+      });
+    }
+
+    function renderGenerator(node) {
+      generatorMat.uniforms.uGen.value = node.generator;
+      generatorMat.uniforms.uColorA.value.set(node.color);
+      generatorMat.uniforms.uColorB.value.set(node.colorB ?? '#000000');
+      // A fill layer's own roughness/metalness are the A values; the B side is the second
+      // stop of the pattern. When a layer was made before B existed, B falls back to A
+      // rather than to a fixed 0.5, which would grade every pattern towards roughness 0.5.
+      generatorMat.uniforms.uRoughA.value = node.roughness ?? 0.5;
+      generatorMat.uniforms.uMetalA.value = node.metalness ?? 0;
+      generatorMat.uniforms.uRoughB.value = node.roughnessB ?? 0.5;
+      generatorMat.uniforms.uMetalB.value = node.metalnessB ?? 0.0;
+      generatorMat.uniforms.uScale.value = Math.max(1, node.scale ?? 8);
+      generatorMat.uniforms.uContrast.value = Math.max(0, node.contrast ?? 1);
+      const seed = node.seed || [0, 0];
+      generatorMat.uniforms.uSeed.value.set(seed[0], seed[1]);
+      generatorMat.uniforms.uIslandMap.value = uvRT ? uvRT.texture : null;
+      generatorMat.uniforms.uIslandCover.value = uvCoverRT ? uvCoverRT.texture : null;
+      generatorMat.uniforms.uUseIslands.value = uvRT ? 1 : 0;
+      runQuad(generatorMat, fillGenRT);
+    }
+
+    function compositeList(list, targetColor, targetPbr, depth = 0) {
+      for (const node of list) {
+        if (!node.visible || node.opacity <= 0) continue;
+        if (node.type === 'paint') {
+          blendIntoPair(
+            targetColor, targetPbr,
+            node.colorRT.texture, node.pbrRT.texture,
+            false, node.blendMode, node.opacity,
+            null, 0.5, 0.0, node.mask
+          );
+        } else if (node.type === 'fill') {
+          if (node.generator) {
+            // The pattern is drawn once into fillGenRT, then composited like a paint layer's
+            // own textures: same mask, same blend mode, same opacity.
+            // A generator writes colour and material into the same texture (rgb = colour,
+            // g/b = roughness/metalness), which is exactly the layout the paint path uses
+            // for its colour and PBR textures, so it is split into two targets here.
+            renderGenerator(node);
+            blendIntoPair(
+              targetColor, targetPbr,
+              fillGenRT.texture, fillGenRT.texture,
+              false, node.blendMode, node.opacity,
+              null, 0.5, 0.0, node.mask
+            );
+          } else {
+            blendIntoPair(
+              targetColor, targetPbr,
+              null, null,
+              true, node.blendMode, node.opacity,
+              node.color, node.roughness, node.metalness, node.mask
+            );
+          }
+        } else if (node.type === 'group') {
+          if (!node.children.length) continue;
+          const needsGroupRT = node.blendMode !== 'passthrough' || node.opacity < 0.999 || !!(node.mask && node.mask.enabled);
+          if (!needsGroupRT) {
+            compositeList(node.children, targetColor, targetPbr, depth);
+          } else {
+            const [grpColor, grpPbr] = getGroupRT(depth);
+            clearRT(grpColor, 0, 0, 0, 0);
+            clearRT(grpPbr, 0, 0.5, 0, 0);
+            compositeList(node.children, grpColor, grpPbr, depth + 1);
+            blendIntoPair(
+              targetColor, targetPbr,
+              grpColor.texture, grpPbr.texture,
+              false, node.blendMode, node.opacity,
+              null, 0.5, 0.0, node.mask
+            );
+          }
+        }
+      }
+    }
+
+    function compositeAll() {
+      const prev = renderer.getRenderTarget();
+      clearRTLinear(compColorRT, new THREE.Color(CONFIG.baseColor), 1);
+      clearRT(compPbrRT, 0, 0.5, 0, 1);
+      compositeList(layers, compColorRT, compPbrRT, 0);
+      renderer.setRenderTarget(prev);
+      renderer.setClearColor(bgColor, 1);
+    }
+
+    // Render-target pixels -> a data URL for an <img>. flipY = true turns the readback's
+    // bottom-up rows into an ordinary image (row 0 = UV v = 1 = the top), which is what the
+    // layer/mask thumbnails and the PNG export both want.
+    function rtPixelsToDataUrl(pixels, size, flipY) {
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = size;
+      const ctx = cv.getContext('2d');
+      const img = ctx.createImageData(size, size);
+      if (flipY) {
+        for (let y = 0; y < size; y++) {
+          const srcRow = (size - 1 - y) * size * 4;
+          img.data.set(pixels.subarray(srcRow, srcRow + size * 4), y * size * 4);
+        }
+      } else {
+        img.data.set(pixels);
+      }
+      for (let i = 3; i < img.data.length; i += 4) img.data[i] = 255;
+      ctx.putImageData(img, 0, 0);
+      return cv.toDataURL('image/png');
+    }
+
+    // This used to reverse the rows by hand *and* keep the thumbnail shader unflipped, so
+    // every layer thumbnail came out mirrored top-to-bottom against the canvas above it.
+    function pixelsToThumbUrl() {
+      return rtPixelsToDataUrl(thumbPixels, THUMB, true);
+    }
+
+    // node.colorRT is whatever texture the row should preview: a paint layer's own colour,
+    // or a generated fill's pattern (which is why the type check is on colorRT, not type).
+    function updatePaintThumbnail(node) {
+      if (!node || !node.colorRT) return;
+      const prev = renderer.getRenderTarget();
+      thumbMat.uniforms.uMap.value = node.colorRT.texture;
+      runQuad(thumbMat, thumbRT);
+      renderer.readRenderTargetPixels(thumbRT, 0, 0, THUMB, THUMB, thumbPixels);
+      renderer.setRenderTarget(prev);
+      renderer.setClearColor(bgColor, 1);
+
+      node.thumbUrl = pixelsToThumbUrl();
+
+      const imgEl = document.querySelector(`[data-thumb-id="${node.id}"]`);
+      if (imgEl) {
+        imgEl.src = node.thumbUrl;
+        imgEl.style.display = 'block';
+      }
+    }
+
+    function updateMaskThumbnail(node) {
+      if (!node || !node.mask) return;
+      const prev = renderer.getRenderTarget();
+      maskThumbMat.uniforms.uMap.value = node.mask.rt.texture;
+      maskThumbMat.uniforms.uInvert.value = node.mask.inverted ? 1 : 0;
+      runQuad(maskThumbMat, thumbRT);
+      renderer.readRenderTargetPixels(thumbRT, 0, 0, THUMB, THUMB, thumbPixels);
+      renderer.setRenderTarget(prev);
+      renderer.setClearColor(bgColor, 1);
+
+      node.mask.thumbUrl = pixelsToThumbUrl();
+
+      const imgEl = document.querySelector(`[data-mask-thumb-id="${node.id}"]`);
+      if (imgEl) {
+        imgEl.src = node.mask.thumbUrl;
+        imgEl.style.display = 'block';
+      }
+    }
+
+    /* ---------- Model handling ---------- */
+    let modelRoot = null;
+    let meshes = [];
+    let active = [];
+
+    const fail = msg => {
+      bakeInfo = 'ERROR: ' + msg;
+      hitInfo = '';
+      setStatus();
+      console.error(msg);
+    };
+
+    function setModel(root) {
+      if (modelRoot) scene.remove(modelRoot);
+      root.traverse(o => { if (o.isMesh) computeIslandsFor(o); });
+      const box = new THREE.Box3().setFromObject(root);
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+      // Measure and offset in the file's own (identity) space, not the parent's: an exported
+      // scene often already carries an offset, and the box is in world space here.
+      root.updateMatrixWorld(true);
+      const localCenter = center.clone().applyMatrix4(new THREE.Matrix4().copy(root.matrixWorld).invert());
+      root.position.sub(localCenter);
+      modelRoot = new THREE.Group();
+      modelRoot.add(root);
+      modelRoot.scale.setScalar(2 / Math.max(size.x, size.y, size.z, 1e-5));
+      scene.add(modelRoot);
+      modelRoot.updateMatrixWorld(true);
+
+      meshes = [];
+      modelRoot.traverse(o => {
+        if (!o.isMesh) return;
+        o.userData.original = o.material;
+        o.material = o.userData.pbr = pbrDefault;
+        if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
+        if (o.geometry.attributes.uv) {
+          // The bake copies each mesh's matrixWorld into a bake proxy, so it has to be the
+          // current one: a proxy baked with a stale matrix bakes the model at the wrong
+          // place and the brush can never line up with it.
+          o.updateWorldMatrix(true, false);
+          meshes.push(o);
+        }
+      });
+      if (!meshes.length) return fail('no mesh with UVs found in file (unwrap it before exporting)');
+
+      const sel = $('meshSel');
+      sel.replaceChildren(
+        new Option(`All meshes (${meshes.length})`, 'all'),
+        ...meshes.map((m, i) => new Option(`${m.name || 'mesh ' + i} (${m.geometry.attributes.position.count} verts)`, i))
+      );
+      sel.value = 'all';
+      resetLayerStack();
+      selectMeshes();
+      initHistory();
+    }
+
+    function selectMeshes() {
+      const v = $('meshSel').value;
+      active = v === 'all' ? meshes : [meshes[+v]];
+      buildUVCache();
+      drawUV();
+      bake();
+      applyView();
+    }
+    $('meshSel').addEventListener('change', selectMeshes);
+
+    function loadDefault() {
+      modelFileInfo = null;
+      modelSource = 'default';
+      const mesh = new THREE.Mesh(new THREE.TorusKnotGeometry(0.7, 0.25, 256, 48), pbrDefault);
+      const g = new THREE.Group();
+      g.add(mesh);
+      setModel(g);
+    }
+
+    const draco = new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/');
+    const gltfLoader = new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder);
+
+    $('file').addEventListener('change', async e => {
+      const f = e.target.files[0];
+      if (!f) return;
+      e.target.value = '';
+      bakeInfo = 'Loading ' + f.name + '...';
+      setStatus();
+      try {
+        const ext = f.name.split('.').pop().toLowerCase();
+        if (!['glb', 'obj', 'fbx'].includes(ext)) return fail(`.${ext} not supported (use .glb, .obj or .fbx)`);
+        let root;
+        const bytes = await f.arrayBuffer();
+        if (ext === 'glb') root = (await gltfLoader.parseAsync(bytes, '')).scene;
+        else if (ext === 'obj') {
+          root = new OBJLoader().parse(new TextDecoder().decode(bytes));
+          root.traverse(o => { if (o.isMesh) o.material = pbrDefault; });
+        } else root = new FBXLoader().parse(bytes, '');
+        setModel(root);
+        // Keep the model's own bytes so Save Project can carry the model with it.
+        modelFileInfo = { name: f.name, bytes };
+        modelSource = 'file';
+        setProjectStatus(f.name);
+      } catch (err) {
+        fail(err.message || String(err));
+      }
+    });
+
+    /* ---------- UV-space bake ---------- */
+    const bakeMat = new THREE.ShaderMaterial({
+      side: THREE.DoubleSide,
+      uniforms: { uMode: { value: 0 } },
+      vertexShader: `
+        varying vec3 vP; varying vec3 vN;
+        void main() {
+          vP = (modelMatrix * vec4(position, 1.0)).xyz;
+          vN = normalize(mat3(modelMatrix) * normal);
+          gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+        }`,
+      fragmentShader: `
+        varying vec3 vP; varying vec3 vN; uniform int uMode;
+        void main() {
+          gl_FragColor = (uMode == 0) ? vec4(vP, 1.0) : vec4(normalize(vN), 1.0);
+        }`
+    });
+    // The island pass needs a UV box, and a shader that reads anything beyond the attributes
+    // the app's own geometry carries makes this driver bind stale buffers -- which turned the
+    // whole bake into one screen-filling quad. So it has its own material, its own draw, and
+    // no custom attributes: only the standard position/normal/uv plus one uniform.
+    // The box has to arrive per triangle: a per-vertex attribute carrying each vertex's own
+    // island box. A uniform cannot work here, because one draw covers every island -- a
+    // uniform box remaps every triangle by one island's rectangle and smears the whole mesh
+    // across the texture. (And a fragment shader's attribute mentions are all linked to the
+    // same vertex attribute, so the box cannot be read in the fragment stage either.)
+    const islandMat = new THREE.ShaderMaterial({
+      side: THREE.DoubleSide,
+      uniforms: {},
+      vertexShader: `
+        attribute vec4 aIslandBox;
+        varying vec2 vUv;
+        varying vec4 vIslandBox;
+        void main() {
+          vUv = uv;
+          vIslandBox = aIslandBox;
+          gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+        }`,
+      fragmentShader: `
+        varying vec2 vUv;
+        varying vec4 vIslandBox;
+        void main() {
+          // xy = island minimum, zw = island size. A mesh with no islands carries 0,0 / 1,1,
+          // which writes the plain UV back unchanged.
+          vec2 islandUv = clamp((vUv - vIslandBox.xy) / max(vIslandBox.zw, vec2(1e-5)), 0.0, 1.0);
+          // Alpha carries "a surface is here".
+          gl_FragColor = vec4(islandUv.x, islandUv.y, 0.0, 1.0);
+        }`
+    });
+
+    const bakeScene = new THREE.Scene();
+    let bakeMeshes = [];
+
+    // True once posRT/norRT hold a bake of the current geometry. Painting is blocked
+    // until then: stamping against a stale or empty bake silently paints nowhere.
+    let bakeReady = false;
+
+    // The bake only writes position/normal for the parts of the mesh the camera can see,
+    // in the shape of the viewport. Baking through the orbit camera therefore leaves
+    // whatever is turned away, off screen or outside a short window unbaked, and the brush
+    // silently paints nothing there. So the bake uses its own camera fitted to the model
+    // and a square viewport at least this big; viewport/scissor are restored afterwards.
+    const BAKE_MIN = CONFIG.bakeMin;
+    const bakeCam = new THREE.PerspectiveCamera(45, 1, 0.01, 1000);
+
+    function fitBakeCamera() {
+      const box = new THREE.Box3();
+      active.forEach(m => box.expandByObject(m));
+      if (box.isEmpty()) return false;
+      const sphere = box.getBoundingSphere(new THREE.Sphere());
+      const r = Math.max(sphere.radius, 1e-4);
+      const dist = r / Math.sin(THREE.MathUtils.degToRad(bakeCam.fov * 0.5)) * 1.05;
+      bakeCam.aspect = 1;
+      bakeCam.near = Math.max(dist * 0.01, 1e-4);
+      bakeCam.far = dist + r * 4;
+      bakeCam.position.copy(sphere.center).addScaledVector(new THREE.Vector3(0, 0, 1), dist);
+      bakeCam.lookAt(sphere.center);
+      bakeCam.updateProjectionMatrix();
+      bakeCam.updateMatrixWorld(true);
+      return true;
+    }
+
+    // Split a geometry's triangles into UV islands by shared vertex indices: two triangles
+    // belong together when they share an index, which is exactly how a UV unwrap separates
+    // parts. Returns null when there is nothing to gain (no UVs, or a single island).
+    function splitUVIslands(geo) {
+      const index = geo.index;
+      if (!geo.attributes.uv || !index) return null;
+      const triCount = Math.floor(index.count / 3);
+      if (triCount < 1) return null;
+
+      const parent = new Int32Array(triCount);
+      for (let i = 0; i < triCount; i++) parent[i] = i;
+      const find = a => { while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
+      const union = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent[rb] = ra; };
+
+      const owner = new Map();
+      for (let t = 0; t < triCount; t++) {
+        for (let k = 0; k < 3; k++) {
+          const v = index.getX(t * 3 + k);
+          const prev = owner.get(v);
+          if (prev === undefined) owner.set(v, t);
+          else union(prev, t);
+        }
+      }
+
+      const bounds = new Map();
+      const uv = geo.attributes.uv;
+      for (let t = 0; t < triCount; t++) {
+        const r = find(t);
+        let b = bounds.get(r);
+        if (!b) { b = [Infinity, Infinity, -Infinity, -Infinity]; bounds.set(r, b); }
+        for (let k = 0; k < 3; k++) {
+          const vi = index.getX(t * 3 + k);
+          const u = uv.getX(vi), v = uv.getY(vi);
+          if (u < b[0]) b[0] = u;
+          if (v < b[1]) b[1] = v;
+          if (u > b[2]) b[2] = u;
+          if (v > b[3]) b[3] = v;
+        }
+      }
+      if (bounds.size < 2) return null;
+      const islands = [...bounds.values()].map(b => ({ bounds: b }));
+      const byRoot = new Map([...bounds.keys()].map((r, i) => [r, islands[i]]));
+      for (let t = 0; t < triCount; t++) {
+        const is = byRoot.get(find(t));
+        if (!is.tris) is.tris = [];
+        is.tris.push(t);
+      }
+      return islands;
+    }
+
+    function computeIslandsFor(mesh) {
+      if (!mesh?.geometry) return null;
+      if (mesh.userData.uvIslands === undefined) mesh.userData.uvIslands = splitUVIslands(mesh.geometry);
+      return mesh.userData.uvIslands;
+    }
+
+    // The island pass: the whole mesh, drawn once per island, each time with that island's
+    // box as the uniform. Triangles outside the box land outside 0..1 and clamp, so drawing
+    // the full mesh every time still fills the texture correctly.
+    function renderIslandPass(m, islands) {
+      const geo = m.userData.src.geometry;
+      const index = geo.index;
+      const count = geo.attributes.position.count;
+      const box = new Float32Array(count * 4);
+      islands.forEach((island, k) => {
+        const b = island.bounds;
+        for (const t of island.tris) {
+          for (let j = 0; j < 3; j++) {
+            const v = index.getX(t * 3 + j);
+            box[v * 4] = b[0]; box[v * 4 + 1] = b[1];
+            box[v * 4 + 2] = b[2] - b[0]; box[v * 4 + 3] = b[3] - b[1];
+          }
+        }
+      });
+      const clone = new THREE.Mesh(geo.clone(), islandMat);
+      clone.geometry.setAttribute('aIslandBox', new THREE.BufferAttribute(box, 4));
+      clone.matrixWorld.copy(m.matrixWorld);
+      clone.matrixAutoUpdate = false;
+      clone.matrixWorldAutoUpdate = false;
+      clone.frustumCulled = false;
+      bakeScene.add(clone);
+      renderer.render(clone, bakeCam);
+      bakeScene.remove(clone);
+      clone.geometry.dispose();
+    }
+
+    // The pass that records coverage: the mesh drawn with its own UVs into an RGBA target,
+    // so every texel it touches is stamped white and the rest stays at the cleared black.
+    const coverMat = new THREE.ShaderMaterial({
+      side: THREE.DoubleSide,
+      uniforms: {},
+      vertexShader: `
+        void main() { gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0); }`,
+      fragmentShader: `
+        void main() { gl_FragColor = vec4(1.0, 1.0, 1.0, 1.0); }`
+    });
+
+    // A mesh that is one island (or has no UVs): its UV is already 0..1, so the identity box
+    // is written for every vertex and the pass leaves the texture unchanged.
+    function renderPlainIslandPass(m) {
+      const geo = m.userData.src.geometry;
+      const count = geo.attributes.position.count;
+      const box = new Float32Array(count * 4);
+      for (let v = 0; v < count; v++) { box[v * 4 + 2] = 1; box[v * 4 + 3] = 1; }
+      const clone = new THREE.Mesh(geo.clone(), islandMat);
+      clone.geometry.setAttribute('aIslandBox', new THREE.BufferAttribute(box, 4));
+      clone.matrixWorld.copy(m.matrixWorld);
+      clone.matrixAutoUpdate = false;
+      clone.matrixWorldAutoUpdate = false;
+      clone.frustumCulled = false;
+      bakeScene.add(clone);
+      renderer.render(clone, bakeCam);
+      bakeScene.remove(clone);
+      clone.geometry.dispose();
+    }
+
+    function bake() {
+      const n = +$('res').value;
+      const t0 = performance.now();
+      bakeReady = false;
+      posRT?.dispose();
+      norRT?.dispose();
+      uvRT?.dispose();
+      uvCoverRT?.dispose();
+      posRT = makeFloatRT(n);
+      norRT = makeFloatRT(n);
+      uvRT = makeFloatRT(n);
+      uvCoverRT = makePaintRT(n);
+
+      if (texRes !== n) {
+        resizeLayerRTs(layers, n);
+        allocSharedRTs(n);
+        compositeAll();
+      }
+
+      bakeMeshes.forEach(m => bakeScene.remove(m));
+      // Position/normal must come out in the same space the brush and the hit points use
+      // (world). three.js (r160) recomputes the world matrix of every object it renders
+      // whenever that object's parent has matrixWorldAutoUpdate on, which overwrote the
+      // copied matrix with identity -- so the whole bake came out at the origin with no
+      // rotation, and nothing could be painted. The bake scene therefore does not update
+      // its children at all: the proxies keep exactly the world matrix they are given.
+      bakeScene.matrixWorldAutoUpdate = false;
+      bakeMeshes = active.map(src => {
+        const m = new THREE.Mesh(src.geometry, bakeMat);
+        m.userData.src = src;
+        m.frustumCulled = false;
+        m.matrixAutoUpdate = false;
+        m.matrixWorldAutoUpdate = false;
+        bakeScene.add(m);
+        m.matrixWorld.copy(src.matrixWorld);
+        return m;
+      });
+
+      const prevRT = renderer.getRenderTarget();
+      const prevViewport = renderer.getViewport(new THREE.Vector4());
+      const prevScissor = renderer.getScissor(new THREE.Vector4());
+      const prevScissorTest = renderer.getScissorTest();
+      const bakeCamOK = fitBakeCamera();
+
+      renderer.setClearColor(0x000000, 0);
+      // Square viewport big enough that the whole model is rasterised, whatever shape
+      // the app window happens to be.
+      const size = Math.max(BAKE_MIN, renderer.domElement.width, renderer.domElement.height);
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, size, size);
+      [[0, posRT], [1, norRT]].forEach(([mode, rt]) => {
+        bakeMat.uniforms.uMode.value = mode;
+        renderer.setRenderTarget(rt);
+        renderer.clear();
+        renderer.render(bakeScene, bakeCam);
+      });
+      // Third pass: UVs remapped per island. A mesh that is a single island (or has no UVs)
+      // is drawn once with a 0..1 box, which writes the plain UV.
+      renderer.setRenderTarget(uvRT);
+      renderer.clear();
+      renderer.setRenderTarget(uvCoverRT);
+      renderer.setClearColor(0x000000, 1);
+      renderer.clear();
+      renderer.setClearColor(0x000000, 0);
+      bakeMeshes.forEach(m => { m.material = coverMat; });
+      renderer.render(bakeScene, bakeCam);
+      bakeMeshes.forEach(m => { m.material = bakeMat; });
+      // back to the island target -- the coverage draw above moved the binding
+      renderer.setRenderTarget(uvRT);
+      for (const m of bakeMeshes) {
+        const islands = m.userData.src ? m.userData.src.userData.uvIslands : null;
+        if (islands && islands.length > 1) renderIslandPass(m, islands);
+        else renderPlainIslandPass(m);
+      }
+      renderer.setRenderTarget(prevRT);
+      renderer.setViewport(prevViewport);
+      renderer.setScissor(prevScissor);
+      renderer.setScissorTest(prevScissorTest);
+      renderer.setClearColor(bgColor, 1);
+      bakeReady = bakeCamOK;
+
+      const box = new THREE.Box3();
+      active.forEach(m => box.expandByObject(m));
+      viewUniforms.uMin.value.copy(box.min);
+      viewUniforms.uSize.value.copy(box.getSize(new THREE.Vector3()));
+      bakeInfo = `Baked ${n}x${n} (pos + normal + islands)\n${(performance.now() - t0).toFixed(1)} ms, ` +
+        `${active.reduce((s, m) => s + m.geometry.attributes.position.count, 0)} verts, ${active.length} mesh(es)`;
+      setStatus();
+    }
+
+    /* ---------- Debug & Flat UV Views ---------- */
+    const viewUniforms = {
+      uMap: { value: null },
+      uMode: { value: 0 }, // 0 pos, 1 nor, 2 albedo, 3 rough, 4 metal, 5 mask
+      uMaskInvert: { value: 0 },
+      uMin: { value: new THREE.Vector3() },
+      uSize: { value: new THREE.Vector3(1, 1, 1) }
+    };
+    const viewFrag = `
+      uniform sampler2D uMap;
+      uniform int uMode;
+      uniform int uMaskInvert;
+      uniform vec3 uMin;
+      uniform vec3 uSize;
+      varying vec2 vUv;
+      void main() {
+        vec4 t = texture2D(uMap, vUv);
+        vec3 c;
+        if (uMode == 0) {
+          c = (t.rgb - uMin) / max(uSize, vec3(1e-5));
+          if (t.a < 0.5) c = vec3(0.25, 0.0, 0.25);
+        } else if (uMode == 1) {
+          c = t.rgb * 0.5 + 0.5;
+          if (t.a < 0.5) c = vec3(0.25, 0.0, 0.25);
+        } else if (uMode == 2) {
+          c = pow(clamp(t.rgb, 0.0, 1.0), vec3(1.0 / 2.2));
+        } else if (uMode == 3) {
+          c = vec3(t.g);
+        } else if (uMode == 4) {
+          c = vec3(t.b);
+        } else {
+          float mv = (uMaskInvert == 1) ? (1.0 - t.r) : t.r;
+          c = vec3(mv);
+        }
+        gl_FragColor = vec4(c, 1.0);
+      }`;
+
+    const onModelMat = new THREE.ShaderMaterial({
+      uniforms: viewUniforms,
+      fragmentShader: viewFrag,
+      side: THREE.DoubleSide,
+      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`
+    });
+    const flatMat = new THREE.ShaderMaterial({
+      uniforms: viewUniforms,
+      fragmentShader: viewFrag,
+      vertexShader: quadVert
+    });
+    const flatScene = new THREE.Scene();
+    const flatQuad = new THREE.Mesh(quadGeo, flatMat);
+    flatQuad.frustumCulled = false;
+    flatScene.add(flatQuad);
+
+    function applyView() {
+      const v = $('view').value;
+      if (v === 'albedoUV') {
+        viewUniforms.uMode.value = 2;
+        viewUniforms.uMap.value = compColorRT?.texture ?? null;
+      } else if (v === 'roughUV') {
+        viewUniforms.uMode.value = 3;
+        viewUniforms.uMap.value = compPbrRT?.texture ?? null;
+      } else if (v === 'metalUV') {
+        viewUniforms.uMode.value = 4;
+        viewUniforms.uMap.value = compPbrRT?.texture ?? null;
+      } else if (v === 'maskUV') {
+        viewUniforms.uMode.value = 5;
+        const info = findNodeInfo(selectedId);
+        if (info?.node.mask) {
+          viewUniforms.uMap.value = info.node.mask.rt.texture;
+          viewUniforms.uMaskInvert.value = info.node.mask.inverted ? 1 : 0;
+        } else {
+          viewUniforms.uMap.value = white1x1Tex;
+          viewUniforms.uMaskInvert.value = 0;
+          showToast('Selected layer has no mask');
+        }
+      } else {
+        const usePos = v.startsWith('pos');
+        viewUniforms.uMode.value = usePos ? 0 : 1;
+        viewUniforms.uMap.value = (usePos ? posRT : norRT)?.texture ?? null;
+      }
+
+      meshes.forEach(m => {
+        if (!active.includes(m)) {
+          m.material = m.userData.pbr;
+        } else if (v === 'shaded') {
+          m.material = pbrPaintMat;
+        } else if (v.endsWith('3d')) {
+          m.material = onModelMat;
+        } else {
+          m.material = m.userData.pbr;
+        }
+      });
+    }
+    $('view').addEventListener('change', applyView);
+    $('res').addEventListener('change', () => { bake(); applyView(); });
+    $('rebake').addEventListener('click', () => { bake(); applyView(); });
+
+    /* ---------- Brush & Painting Interaction ---------- */
+    // Everything about "what the pointer is doing right now". It used to be eight loose
+    // module-level variables, which made it easy to clear one and forget another at the end
+    // of a stroke; one object keeps the reset in endStroke() honest.
+    const brush = {
+      tool: 'brush',            // 'brush' | 'eraser' | 'orbit'
+      chColor: true,            // which channels a brush stroke affects
+      chRough: true,
+      chMetal: true,
+      maskVal: 1.0,             // what a mask stroke writes: 1 reveals, 0 hides
+      painting: false,
+      onMesh: false,            // was the previous move over the model? (start of a segment)
+      layer: null,              // node the current stroke paints into
+      target: 'layer',          // 'layer' | 'mask'
+      lastPos: new THREE.Vector3()
+    };
+
+    function setMaskBrushVal(v) {
+      brush.maskVal = Math.max(0, Math.min(1, v));
+      $('maskBrushVal').value = brush.maskVal;
+      $('maskBrushValTxt').textContent = Math.round(brush.maskVal * 100) + '%';
+      $('maskRevealBtn').classList.toggle('on', brush.maskVal >= 0.5);
+      $('maskHideBtn').classList.toggle('on', brush.maskVal < 0.5);
+    }
+
+    $('maskRevealBtn').addEventListener('click', () => setMaskBrushVal(1.0));
+    $('maskHideBtn').addEventListener('click', () => setMaskBrushVal(0.0));
+    $('maskBrushVal').addEventListener('input', e => setMaskBrushVal(+e.target.value));
+
+    function setTool(tool) {
+      brush.tool = tool;
+      $('toolBrush').classList.toggle('active', tool === 'brush');
+      $('toolEraser').classList.toggle('active', tool === 'eraser');
+      $('toolOrbit').classList.toggle('active', tool === 'orbit');
+      $('toolBadge').textContent = tool.toUpperCase();
+      viewportWrap.classList.toggle('orbit-mode', tool === 'orbit');
+      if (tool === 'orbit') brushRing.visible = false;
+
+      if (tool === 'orbit') {
+        controls.mouseButtons = {
+          LEFT: THREE.MOUSE.ROTATE,
+          MIDDLE: THREE.MOUSE.PAN,
+          RIGHT: THREE.MOUSE.ROTATE
+        };
+      } else {
+        controls.mouseButtons = {
+          LEFT: null,
+          MIDDLE: THREE.MOUSE.PAN,
+          RIGHT: THREE.MOUSE.ROTATE
+        };
+      }
+    }
+
+    $('toolBrush').addEventListener('click', () => setTool('brush'));
+    $('toolEraser').addEventListener('click', () => setTool('eraser'));
+    $('toolOrbit').addEventListener('click', () => setTool('orbit'));
+    setTool('brush');
+
+    // Swatches
+    const SWATCH_COLORS = [
+      '#e05a36', '#e08a2b', '#e6c23a', '#4fa85a',
+      '#3598db', '#7b5cd6', '#d64e8c', '#ffffff',
+      '#22252b', '#5a606d', '#9ba3b0', '#c8ccd2',
+      '#8f5233', '#b8860b', '#6d8299', '#111111'
+    ];
+    $('swatches').replaceChildren(...SWATCH_COLORS.map(hex => {
+      const btn = document.createElement('button');
+      btn.className = 'swatch';
+      btn.style.background = hex;
+      btn.title = hex;
+      btn.addEventListener('click', () => {
+        $('brushColor').value = hex;
+        $('brushHex').textContent = hex;
+      });
+      return btn;
+    }));
+
+    $('brushColor').addEventListener('input', e => $('brushHex').textContent = e.target.value);
+    $('brushSize').addEventListener('input', e => $('brushSizeVal').textContent = (+e.target.value).toFixed(2));
+    $('brushHardness').addEventListener('input', e => $('brushHardnessVal').textContent = Math.round(e.target.value * 100) + '%');
+    $('brushOpacity').addEventListener('input', e => $('brushOpacityVal').textContent = Math.round(e.target.value * 100) + '%');
+    $('brushRough').addEventListener('input', e => $('brushRoughVal').textContent = (+e.target.value).toFixed(2));
+    $('brushMetal').addEventListener('input', e => $('brushMetalVal').textContent = (+e.target.value).toFixed(2));
+
+    // Color / Rough / Metal channel toggles: three buttons, one behaviour.
+    for (const [id, key] of [['chColor', 'chColor'], ['chRough', 'chRough'], ['chMetal', 'chMetal']]) {
+      $(id).addEventListener('click', () => {
+        brush[key] = !brush[key];
+        $(id).classList.toggle('on', brush[key]);
+      });
+    }
+
+    function getHitNormalWorld(hit) {
+      if (!hit.face) return new THREE.Vector3(0, 1, 0);
+      return hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
+    }
+
+    function beginStroke(hit) {
+      const info = findNodeInfo(selectedId);
+      if (!info) {
+        showToast('Create or select a layer first');
+        return false;
+      }
+      if (info.effHidden) {
+        showToast('Selected layer (or parent folder) is hidden');
+        return false;
+      }
+      if (info.effLocked) {
+        showToast('Selected layer (or parent folder) is locked');
+        return false;
+      }
+
+      const paintingMask = (editTarget === 'mask' && !!info.node.mask);
+      if (paintingMask) {
+        if (!info.node.mask.enabled) {
+          showToast('Layer mask is bypassed — enable it to paint');
+          return false;
+        }
+        brush.target = 'mask';
+      } else {
+        if (info.node.type !== 'paint') {
+          showToast(`Cannot paint directly on a ${info.node.type === 'group' ? 'Folder' : 'Fill layer'} — add a mask to paint non-destructively`);
+          return false;
+        }
+        if (brush.tool === 'brush' && !brush.chColor && !brush.chRough && !brush.chMetal) {
+          showToast('Enable at least one brush channel (Color, Rough, or Metal)');
+          return false;
+        }
+        brush.target = 'layer';
+      }
+
+      brush.painting = true;
+      brush.onMesh = true;
+      brush.layer = info.node;
+      brush.lastPos.copy(hit.point);
+
+      const prev = renderer.getRenderTarget();
+      if (brush.target === 'mask') {
+        blitMat.uniforms.uMap.value = brush.layer.mask.rt.texture;
+        runQuad(blitMat, strokeBaseColorRT);
+      } else {
+        blitMat.uniforms.uMap.value = brush.layer.colorRT.texture;
+        runQuad(blitMat, strokeBaseColorRT);
+        blitMat.uniforms.uMap.value = brush.layer.pbrRT.texture;
+        runQuad(blitMat, strokeBasePbrRT);
+      }
+      clearRT(strokeMaskRT, 0, 0, 0, 1);
+      renderer.setRenderTarget(prev);
+      renderer.setClearColor(bgColor, 1);
+
+      stampStroke(hit.point, hit.point, getHitNormalWorld(hit));
+      return true;
+    }
+
+    function stampStroke(posA, posB, normalW) {
+      if (!brush.painting || !brush.layer) return;
+      if (!bakeReady || !posRT || !norRT) {
+        // Nothing to test the brush capsule against: painting here would be silently lost.
+        brush.painting = false;
+        brush.layer = null;
+        showToast('No valid UV bake — press Re-bake, then paint again');
+        return;
+      }
+      const prev = renderer.getRenderTarget();
+
+      // 1. Accumulate capsule into strokeMaskRT
+      maskStampMat.uniforms.uPrevMask.value = strokeMaskRT.texture;
+      maskStampMat.uniforms.uPosMap.value = posRT.texture;
+      maskStampMat.uniforms.uNorMap.value = norRT.texture;
+      maskStampMat.uniforms.uBrushA.value.copy(posA);
+      maskStampMat.uniforms.uBrushB.value.copy(posB);
+      maskStampMat.uniforms.uBrushNor.value.copy(normalW);
+      maskStampMat.uniforms.uRadius.value = +$('brushSize').value;
+      maskStampMat.uniforms.uHardness.value = +$('brushHardness').value;
+      runQuad(maskStampMat, scratchMaskRT);
+      [strokeMaskRT, scratchMaskRT] = [scratchMaskRT, strokeMaskRT];
+
+      // 2. Apply strokeBase + strokeMask -> layer or mask RT
+      strokeApplyMat.uniforms.uMask.value = strokeMaskRT.texture;
+      strokeApplyMat.uniforms.uErase.value = (brush.tool === 'eraser') ? 1 : 0;
+      strokeApplyMat.uniforms.uOpacity.value = +$('brushOpacity').value;
+
+      if (brush.target === 'mask') {
+        strokeApplyMat.uniforms.uMaskPaintVal.value = brush.maskVal;
+        strokeApplyMat.uniforms.uBase.value = strokeBaseColorRT.texture;
+        strokeApplyMat.uniforms.uMode.value = 2;
+        runQuad(strokeApplyMat, brush.layer.mask.rt);
+      } else {
+        strokeApplyMat.uniforms.uPaintColor.value.set($('brushColor').value);
+        strokeApplyMat.uniforms.uRoughMetal.value.set(+$('brushRough').value, +$('brushMetal').value);
+        strokeApplyMat.uniforms.uAffectColor.value = brush.chColor ? 1 : 0;
+        strokeApplyMat.uniforms.uAffectRough.value = brush.chRough ? 1 : 0;
+        strokeApplyMat.uniforms.uAffectMetal.value = brush.chMetal ? 1 : 0;
+
+        strokeApplyMat.uniforms.uBase.value = strokeBaseColorRT.texture;
+        strokeApplyMat.uniforms.uMode.value = 0;
+        runQuad(strokeApplyMat, brush.layer.colorRT);
+
+        strokeApplyMat.uniforms.uBase.value = strokeBasePbrRT.texture;
+        strokeApplyMat.uniforms.uMode.value = 1;
+        runQuad(strokeApplyMat, brush.layer.pbrRT);
+      }
+
+      renderer.setRenderTarget(prev);
+      renderer.setClearColor(bgColor, 1);
+
+      compositeAll();
+    }
+
+    function endStroke() {
+      if (!brush.painting) return;
+      brush.painting = false;
+      const finished = brush.layer;
+      const target = brush.target;
+      brush.layer = null;
+      if (finished) {
+        if (target === 'mask') updateMaskThumbnail(finished);
+        else updatePaintThumbnail(finished);
+      }
+      historyCommit();
+    }
+
+    const raycaster = new THREE.Raycaster(), mouse = new THREE.Vector2();
+    function raycastViewport(e) {
+      if (!active.length || $('view').value.endsWith('UV')) return null;
+      const rect = renderer.domElement.getBoundingClientRect();
+      mouse.set(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1
+      );
+      raycaster.setFromCamera(mouse, camera);
+      return raycaster.intersectObjects(active)[0] ?? null;
+    }
+
+    // Use capture phase so Alt+Left orbit works smoothly even in Brush mode
+    renderer.domElement.addEventListener('pointerdown', e => {
+      if (brush.tool !== 'orbit' && e.button === 0 && e.altKey) {
+        controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
+        return;
+      }
+      if (brush.tool !== 'orbit' && e.button === 0) {
+        controls.mouseButtons.LEFT = null;
+        const hit = raycastViewport(e);
+        if (hit) {
+          if (beginStroke(hit)) renderer.domElement.setPointerCapture(e.pointerId);
+        } else if (active.length) {
+          // Say why nothing happens instead of failing silently: a stroke that starts on
+          // empty space never begins, and the user sees nothing at all.
+          showToast('No mesh under the cursor — start the stroke on the model');
+        }
+      }
+    }, true);
+
+    renderer.domElement.addEventListener('pointermove', e => {
+      const hit = raycastViewport(e);
+      hitUV = hit?.uv ?? null;
+      drawUV();
+      hitInfo = hit
+        ? `hit  ${hit.point.toArray().map(x => x.toFixed(3)).join(', ')}\nuv   ${hit.uv.x.toFixed(3)}, ${hit.uv.y.toFixed(3)}`
+        : '';
+      setStatus();
+
+      if (hit && brush.tool !== 'orbit' && !$('view').value.endsWith('UV')) {
+        const nW = getHitNormalWorld(hit);
+        const r = +$('brushSize').value;
+        brushRing.position.copy(hit.point).addScaledVector(nW, 0.002);
+        brushRing.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), nW);
+        brushRing.scale.setScalar(r);
+        const selInfo = findNodeInfo(selectedId);
+        const inMask = (editTarget === 'mask' && !!selInfo?.node.mask);
+        const ringColor = brush.tool === 'eraser'
+          ? '#ff6b6b'
+          : inMask
+            ? (brush.maskVal >= 0.5 ? '#ffd166' : '#ff6b6b')
+            : '#ffffff';
+        brushRing.material.color.set(ringColor);
+        brushRing.visible = true;
+      } else {
+        brushRing.visible = false;
+      }
+
+      if (brush.painting) {
+        if (hit) {
+          // Leaving the model and coming back starts a new segment instead of a streak
+          // across the surface between the two points.
+          stampStroke(brush.onMesh ? brush.lastPos : hit.point, hit.point, getHitNormalWorld(hit));
+          brush.lastPos.copy(hit.point);
+          brush.onMesh = true;
+        } else {
+          brush.onMesh = false;
+        }
+      }
+    });
+
+    const finishPointer = e => {
+      if (brush.painting) {
+        try { renderer.domElement.releasePointerCapture(e.pointerId); } catch { }
+        endStroke();
+      }
+      if (brush.tool !== 'orbit') controls.mouseButtons.LEFT = null;
+    };
+    renderer.domElement.addEventListener('pointerup', finishPointer);
+    renderer.domElement.addEventListener('pointercancel', finishPointer);
+    renderer.domElement.addEventListener('pointerleave', () => { brushRing.visible = false; });
+
+    /* ---------- Selected Layer Properties & Actions ---------- */
+    function selectNode(id, target = null) {
+      selectedId = id;
+      const info = findNodeInfo(id);
+      if (!info) {
+        editTarget = 'layer';
+      } else if (target === 'mask' && info.node.mask) {
+        editTarget = 'mask';
+      } else if (target === 'layer') {
+        editTarget = 'layer';
+      } else {
+        editTarget = (info.node.type !== 'paint' && info.node.mask) ? 'mask' : 'layer';
+      }
+      renderLayerTree();
+      updateSelectedPropsUI();
+      if ($('view').value === 'maskUV') applyView();
+    }
+
+    function updateSelectedPropsUI() {
+      const info = findNodeInfo(selectedId);
+      const blendSel = $('layerBlend');
+      const opSlider = $('layerOpacity');
+      const opVal = $('layerOpacityVal');
+
+      if (!info || !info.node.mask) {
+        editTarget = 'layer';
+      }
+
+      const editingMask = !!(info && info.node.mask && editTarget === 'mask');
+      $('paintTargetPill').style.display = editingMask ? 'inline-block' : 'none';
+      $('colorBrushWrap').style.display = editingMask ? 'none' : 'grid';
+      $('maskBrushWrap').style.display = editingMask ? 'grid' : 'none';
+      $('materialChannelsSection').style.display = editingMask ? 'none' : 'grid';
+
+      if (!info) {
+        $('selPropTitle').textContent = 'No Selection';
+        $('selPropType').textContent = '-';
+        $('fillPropsWrap').style.display = 'none';
+        $('paintActionsWrap').style.display = 'none';
+        $('groupHintWrap').style.display = 'none';
+        $('maskSection').style.display = 'none';
+        blendSel.disabled = true;
+        opSlider.disabled = true;
+        updateHierarchyButtons(null);
+        return;
+      }
+
+      const { node } = info;
+      blendSel.disabled = false;
+      opSlider.disabled = false;
+      $('maskSection').style.display = 'grid';
+
+      // Include "Pass Through" option only for groups
+      let passOpt = blendSel.querySelector('option[value="passthrough"]');
+      if (node.type === 'group') {
+        if (!passOpt) {
+          passOpt = new Option('Pass Through', 'passthrough');
+          blendSel.prepend(passOpt);
+        }
+      } else if (passOpt) {
+        passOpt.remove();
+      }
+
+      blendSel.value = node.blendMode;
+      opSlider.value = Math.round(node.opacity * 100);
+      opVal.textContent = Math.round(node.opacity * 100) + '%';
+
+      $('selPropTitle').textContent = node.name;
+      $('selPropType').textContent = node.type.toUpperCase();
+
+      $('fillPropsWrap').style.display = (node.type === 'fill') ? 'grid' : 'none';
+      $('paintActionsWrap').style.display = (node.type === 'paint') ? 'flex' : 'none';
+      $('groupHintWrap').style.display = (node.type === 'group') ? 'block' : 'none';
+
+      if (node.type === 'fill') {
+        $('fillGenerator').value = String(node.generator ?? 0);
+        $('fillColor').value = node.color;
+        $('fillHex').textContent = node.color;
+        $('fillColorB').value = node.colorB ?? '#000000';
+        $('fillHexB').textContent = node.colorB ?? '#000000';
+        $('fillRough').value = node.roughness;
+        $('fillRoughVal').textContent = node.roughness.toFixed(2);
+        $('fillRoughB').value = node.roughnessB ?? 0.5;
+        $('fillRoughBVal').textContent = (node.roughnessB ?? 0.5).toFixed(2);
+        $('fillMetal').value = node.metalness;
+        $('fillMetalVal').textContent = node.metalness.toFixed(2);
+        $('fillMetalB').value = node.metalnessB ?? 0;
+        $('fillMetalBVal').textContent = (node.metalnessB ?? 0).toFixed(2);
+        $('fillScale').value = node.scale ?? 8;
+        $('fillScaleVal').textContent = String(node.scale ?? 8);
+        $('fillContrast').value = node.contrast ?? 1;
+        $('fillContrastVal').textContent = (node.contrast ?? 1).toFixed(2);
+        syncFillControlVisibility();
+      }
+
+      if (node.mask) {
+        $('noMaskActions').style.display = 'none';
+        $('hasMaskActions').style.display = 'grid';
+        $('maskStatusBadge').textContent = !node.mask.enabled
+          ? 'BYPASSED'
+          : node.mask.inverted
+            ? 'INVERTED'
+            : 'ACTIVE';
+        $('maskStatusBadge').style.color = node.mask.enabled ? 'var(--accent)' : 'var(--danger)';
+        $('maskEditToggle').classList.toggle('on', editTarget === 'mask');
+        $('maskEditToggle').textContent = editTarget === 'mask' ? 'Editing Mask' : 'Edit Mask';
+        $('maskEnableBtn').classList.toggle('on', node.mask.enabled);
+        $('maskEnableBtn').textContent = node.mask.enabled ? 'Enabled' : 'Bypassed';
+        $('maskInvertBtn').classList.toggle('on', node.mask.inverted);
+      } else {
+        $('noMaskActions').style.display = 'flex';
+        $('hasMaskActions').style.display = 'none';
+        $('maskStatusBadge').textContent = 'NONE';
+        $('maskStatusBadge').style.color = 'var(--text-dim)';
+      }
+
+      updateHierarchyButtons(info);
+    }
+
+    function updateHierarchyButtons(info) {
+      const has = !!info;
+      $('addWhiteMaskBtn').disabled = !has;
+      $('addBlackMaskBtn').disabled = !has;
+      $('dupLayerBtn').disabled = !has;
+      $('delLayerBtn').disabled = !has;
+      $('moveUpBtn').disabled = !has;
+      $('moveDownBtn').disabled = !has;
+      $('outdentBtn').disabled = !has || !info.parent;
+      let canNest = false;
+      if (info) {
+        const { list, index } = info;
+        canNest = (index > 0 && list[index - 1].type === 'group') ||
+          (index + 1 < list.length && list[index + 1].type === 'group');
+      }
+      $('nestBtn').disabled = !canNest;
+    }
+
+    function addMaskToSelected(initialVal) {
+      const info = findNodeInfo(selectedId);
+      if (!info) return;
+      if (info.node.mask) {
+        editTarget = 'mask';
+        renderLayerTree();
+        updateSelectedPropsUI();
+        showToast('Layer already has a mask — switched to mask editing');
+        return;
+      }
+      info.node.mask = createMask(initialVal);
+      editTarget = 'mask';
+      setMaskBrushVal(initialVal < 0.5 ? 1.0 : 0.0);
+      updateMaskThumbnail(info.node);
+      renderLayerTree();
+      updateSelectedPropsUI();
+      if ($('view').value === 'maskUV') applyView();
+      afterLayerChange();
+    }
+
+    $('addWhiteMaskBtn').addEventListener('click', () => addMaskToSelected(1.0));
+    $('addBlackMaskBtn').addEventListener('click', () => addMaskToSelected(0.0));
+    $('propAddWhiteMask').addEventListener('click', () => addMaskToSelected(1.0));
+    $('propAddBlackMask').addEventListener('click', () => addMaskToSelected(0.0));
+
+    $('maskEditToggle').addEventListener('click', () => {
+      const info = findNodeInfo(selectedId);
+      if (!info || !info.node.mask) return;
+      editTarget = (editTarget === 'mask') ? 'layer' : 'mask';
+      renderLayerTree();
+      updateSelectedPropsUI();
+    });
+
+    $('maskEnableBtn').addEventListener('click', () => {
+      const info = findNodeInfo(selectedId);
+      if (!info || !info.node.mask) return;
+      info.node.mask.enabled = !info.node.mask.enabled;
+      renderLayerTree();
+      updateSelectedPropsUI();
+      afterLayerChange();
+    });
+
+    $('maskInvertBtn').addEventListener('click', () => {
+      const info = findNodeInfo(selectedId);
+      if (!info || !info.node.mask) return;
+      info.node.mask.inverted = !info.node.mask.inverted;
+      updateMaskThumbnail(info.node);
+      updateSelectedPropsUI();
+      if ($('view').value === 'maskUV') applyView();
+      afterLayerChange();
+    });
+
+    $('maskFillWhite').addEventListener('click', () => {
+      const info = findNodeInfo(selectedId);
+      if (!info || !info.node.mask || info.effLocked) return;
+      clearRT(info.node.mask.rt, 1, 1, 1, 1);
+      updateMaskThumbnail(info.node);
+      afterLayerChange();
+    });
+
+    $('maskFillBlack').addEventListener('click', () => {
+      const info = findNodeInfo(selectedId);
+      if (!info || !info.node.mask || info.effLocked) return;
+      clearRT(info.node.mask.rt, 0, 0, 0, 1);
+      updateMaskThumbnail(info.node);
+      afterLayerChange();
+    });
+
+    $('maskDeleteBtn').addEventListener('click', () => {
+      const info = findNodeInfo(selectedId);
+      if (!info || !info.node.mask) return;
+      info.node.mask.rt.dispose();
+      info.node.mask = null;
+      editTarget = 'layer';
+      renderLayerTree();
+      updateSelectedPropsUI();
+      if ($('view').value === 'maskUV') applyView();
+      afterLayerChange();
+    });
+
+    $('layerBlend').addEventListener('change', e => {
+      const info = findNodeInfo(selectedId);
+      if (!info) return;
+      info.node.blendMode = e.target.value;
+      renderLayerTree();
+      afterLayerChange();
+    });
+
+    $('layerOpacity').addEventListener('input', e => {
+      const info = findNodeInfo(selectedId);
+      if (!info) return;
+      info.node.opacity = +e.target.value / 100;
+      $('layerOpacityVal').textContent = e.target.value + '%';
+      const subEl = document.querySelector(`[data-opacity-id="${info.node.id}"]`);
+      if (subEl) subEl.textContent = e.target.value + '%';
+      compositeAll();
+    });
+    // One undo step per drag, not one per slider tick.
+    $('layerOpacity').addEventListener('pointerdown', () => { historyLocked++; });
+    addEventListener('pointerup', () => {
+      if (historyLocked > 0) {
+        historyLocked = 0;
+        if (!gestureCommitted) {
+          gestureCommitted = true;
+          historyCommit();
+        }
+      }
+    });
+
+    for (const g of GENERATORS) $('fillGenerator').add(new Option(g.label, String(g.id)));
+
+    // One place where a fill-layer control writes its value, so every slider and colour
+    // picker behaves the same: live update while dragging, one undo step when it is let go.
+    function onFillControl(id, apply, readout) {
+      const el = $(id);
+      el.addEventListener('input', e => {
+        const info = findNodeInfo(selectedId);
+        if (!info || info.node.type !== 'fill') return;
+        apply(info.node, e.target);
+        readout?.(info.node);
+        compositeAll();
+        updateFillThumbnail(info.node);
+      });
+      el.addEventListener('change', () => historyCommit());
+    }
+
+    // A generated fill has no single colour, so its thumbnail is the pattern itself, drawn
+    // through the same thumbnail material and readback a paint layer uses.
+    function updateFillThumbnail(node) {
+      if (!node.generator) {
+        const sw = document.querySelector(`[data-fill-thumb="${node.id}"]`);
+        if (sw) sw.style.background = node.color;
+        return;
+      }
+      renderGenerator(node);
+      const prev = renderer.getRenderTarget();
+      thumbMat.uniforms.uMap.value = fillGenRT.texture;
+      runQuad(thumbMat, thumbRT);
+      renderer.readRenderTargetPixels(thumbRT, 0, 0, THUMB, THUMB, thumbPixels);
+      renderer.setRenderTarget(prev);
+      renderer.setClearColor(bgColor, 1);
+      node.thumbUrl = pixelsToThumbUrl();
+      const imgEl = document.querySelector(`[data-thumb-id="${node.id}"]`);
+      if (imgEl) imgEl.src = node.thumbUrl;
+    }
+
+    $('fillGenerator').addEventListener('change', e => {
+      const info = findNodeInfo(selectedId);
+      if (!info || info.node.type !== 'fill') return;
+      info.node.generator = +e.target.value;
+      $('fillGenerator').value = String(info.node.generator);
+      syncFillControlVisibility();
+      compositeAll();
+      updateFillThumbnail(info.node);
+      historyCommit();
+    });
+
+    function syncFillControlVisibility() {
+      const info = findNodeInfo(selectedId);
+      const gen = info?.node?.generator ?? 0;
+      // B and the pattern controls only mean something when a pattern is on.
+      const patterned = gen !== 0;
+      for (const id of ['fillColorBRow', 'fillRoughBRow', 'fillMetalBRow']) {
+        $(id).style.display = patterned ? 'grid' : 'none';
+      }
+      // Gradients ignore Scale; the noise-like ones ignore nothing.
+      const usesScale = patterned && ![6, 7].includes(gen);
+      const usesContrast = patterned;
+      $('fillScaleRow').style.display = usesScale ? 'grid' : 'none';
+      $('fillContrastRow').style.display = usesContrast ? 'grid' : 'none';
+      $('fillSeedRow').style.display = [1, 2, 8].includes(gen) ? 'flex' : 'none';
+    }
+
+    onFillControl('fillColor', (n, el) => { n.color = el.value; $('fillHex').textContent = el.value; },
+      n => { const sw = document.querySelector(`[data-fill-thumb="${n.id}"]`); if (sw && !n.generator) sw.style.background = n.color; });
+    onFillControl('fillColorB', (n, el) => { n.colorB = el.value; $('fillHexB').textContent = el.value; });
+    onFillControl('fillRough', (n, el) => { n.roughness = +el.value; $('fillRoughVal').textContent = n.roughness.toFixed(2); });
+    onFillControl('fillRoughB', (n, el) => { n.roughnessB = +el.value; $('fillRoughBVal').textContent = n.roughnessB.toFixed(2); });
+    onFillControl('fillMetal', (n, el) => { n.metalness = +el.value; $('fillMetalVal').textContent = n.metalness.toFixed(2); });
+    onFillControl('fillMetalB', (n, el) => { n.metalnessB = +el.value; $('fillMetalBVal').textContent = n.metalnessB.toFixed(2); });
+    onFillControl('fillScale', (n, el) => { n.scale = +el.value; $('fillScaleVal').textContent = String(n.scale); });
+    onFillControl('fillContrast', (n, el) => { n.contrast = +el.value; $('fillContrastVal').textContent = n.contrast.toFixed(2); });
+
+    $('fillRandomize').addEventListener('click', () => {
+      const info = findNodeInfo(selectedId);
+      if (!info || info.node.type !== 'fill') return;
+      // The seed shifts the noise; patterns without noise get a new scale instead.
+      info.node.seed = [Math.random() * 100, Math.random() * 100];
+      generatorMat.uniforms.uSeed.value.set(info.node.seed[0], info.node.seed[1]);
+      compositeAll();
+      updateFillThumbnail(info.node);
+      historyCommit();
+    });
+
+    $('fillWithBrush').addEventListener('click', () => {
+      const info = findNodeInfo(selectedId);
+      if (!info || info.node.type !== 'paint' || info.effLocked) return;
+      const c = new THREE.Color($('brushColor').value);
+      clearRTLinear(info.node.colorRT, c, +$('brushOpacity').value);
+      clearRT(info.node.pbrRT, 0, +$('brushRough').value, +$('brushMetal').value, +$('brushOpacity').value);
+      updatePaintThumbnail(info.node);
+      afterLayerChange();
+    });
+
+    $('clearLayer').addEventListener('click', () => {
+      const info = findNodeInfo(selectedId);
+      if (!info || info.node.type !== 'paint' || info.effLocked) return;
+      clearRT(info.node.colorRT, 0, 0, 0, 0);
+      clearRT(info.node.pbrRT, 0, 0.5, 0, 0);
+      updatePaintThumbnail(info.node);
+      afterLayerChange();
+    });
+
+    /* ---------- Hierarchy Manipulation ---------- */
+    function insertNewNode(newNode) {
+      const info = findNodeInfo(selectedId);
+      if (!info) {
+        layers.push(newNode);
+      } else if (info.node.type === 'group') {
+        info.node.children.push(newNode);
+        info.node.expanded = true;
+      } else {
+        info.list.splice(info.index + 1, 0, newNode);
+      }
+      selectedId = newNode.id;
+      editTarget = 'layer';
+      renderLayerTree();
+      updateSelectedPropsUI();
+      if (newNode.type === 'paint') updatePaintThumbnail(newNode);
+      afterLayerChange();
+    }
+
+    function cloneMask(srcMask) {
+      if (!srcMask) return null;
+      const m = createMask(1.0);
+      m.enabled = srcMask.enabled;
+      m.inverted = srcMask.inverted;
+      const prev = renderer.getRenderTarget();
+      blitMat.uniforms.uMap.value = srcMask.rt.texture;
+      runQuad(blitMat, m.rt);
+      renderer.setRenderTarget(prev);
+      renderer.setClearColor(bgColor, 1);
+      return m;
+    }
+
+    function cloneNode(src) {
+      let copy;
+      if (src.type === 'paint') {
+        copy = createPaintLayer(src.name + ' Copy');
+        copy.visible = src.visible;
+        copy.locked = src.locked;
+        copy.opacity = src.opacity;
+        copy.blendMode = src.blendMode;
+        const prev = renderer.getRenderTarget();
+        blitMat.uniforms.uMap.value = src.colorRT.texture;
+        runQuad(blitMat, copy.colorRT);
+        blitMat.uniforms.uMap.value = src.pbrRT.texture;
+        runQuad(blitMat, copy.pbrRT);
+        renderer.setRenderTarget(prev);
+        renderer.setClearColor(bgColor, 1);
+        updatePaintThumbnail(copy);
+      } else if (src.type === 'fill') {
+        copy = createFillLayer(src.name + ' Copy', src.color, src.roughness, src.metalness);
+        copy.generator = src.generator ?? 0;
+        copy.colorB = src.colorB ?? '#000000';
+        copy.roughnessB = src.roughnessB ?? 0.5;
+        copy.metalnessB = src.metalnessB ?? 0;
+        copy.scale = src.scale ?? 8;
+        copy.contrast = src.contrast ?? 1;
+        copy.seed = src.seed ? [...src.seed] : [0, 0];
+        copy.visible = src.visible;
+        copy.locked = src.locked;
+        copy.opacity = src.opacity;
+        copy.blendMode = src.blendMode;
+      } else {
+        copy = createGroup(src.name + ' Copy');
+        copy.visible = src.visible;
+        copy.locked = src.locked;
+        copy.opacity = src.opacity;
+        copy.blendMode = src.blendMode;
+        copy.expanded = src.expanded;
+        copy.children = src.children.map(cloneNode);
+      }
+      copy.mask = cloneMask(src.mask);
+      if (copy.mask) updateMaskThumbnail(copy);
+      return copy;
+    }
+
+    function moveNode(dragId, targetId, position) {
+      if (dragId === targetId) return;
+      const srcInfo = findNodeInfo(dragId);
+      const dstInfo = findNodeInfo(targetId);
+      if (!srcInfo || !dstInfo) return;
+      if (isDescendant(srcInfo.node, targetId)) return;
+
+      let destList, insertIndex;
+      if (position === 'inside' && dstInfo.node.type === 'group') {
+        destList = dstInfo.node.children;
+        insertIndex = destList.length;
+        dstInfo.node.expanded = true;
+      } else if (position === 'below' && dstInfo.node.type === 'group' && dstInfo.node.expanded && dstInfo.node.children.length) {
+        // Visually right below an expanded folder means top child inside that folder
+        destList = dstInfo.node.children;
+        insertIndex = destList.length;
+      } else {
+        destList = dstInfo.list;
+        insertIndex = (position === 'above') ? dstInfo.index + 1 : dstInfo.index;
+      }
+
+      if (srcInfo.list === destList && srcInfo.index < insertIndex) {
+        insertIndex--;
+      }
+
+      srcInfo.list.splice(srcInfo.index, 1);
+      destList.splice(insertIndex, 0, srcInfo.node);
+
+      renderLayerTree();
+      updateSelectedPropsUI();
+      afterLayerChange();
+    }
+
+    $('addPaintBtn').addEventListener('click', () => insertNewNode(createPaintLayer()));
+    $('addFillBtn').addEventListener('click', () => insertNewNode(createFillLayer()));
+    $('addGroupBtn').addEventListener('click', () => insertNewNode(createGroup()));
+
+    $('dupLayerBtn').addEventListener('click', () => {
+      const info = findNodeInfo(selectedId);
+      if (!info) return;
+      const copy = cloneNode(info.node);
+      info.list.splice(info.index + 1, 0, copy);
+      selectedId = copy.id;
+      renderLayerTree();
+      updateSelectedPropsUI();
+      afterLayerChange();
+    });
+
+    $('delLayerBtn').addEventListener('click', () => {
+      const info = findNodeInfo(selectedId);
+      if (!info) return;
+      info.list.splice(info.index, 1);
+      disposeNodeRTs(info.node);
+      const fallback = info.list[Math.min(info.index, info.list.length - 1)] || info.parent || layers[layers.length - 1] || null;
+      selectNode(fallback ? fallback.id : null);
+      afterLayerChange();
+    });
+
+    $('moveUpBtn').addEventListener('click', () => {
+      const info = findNodeInfo(selectedId);
+      if (!info) return;
+      const { node, list, index, parent } = info;
+      if (index < list.length - 1) {
+        list.splice(index, 1);
+        list.splice(index + 1, 0, node);
+      } else if (parent) {
+        const pInfo = findNodeInfo(parent.id);
+        list.splice(index, 1);
+        pInfo.list.splice(pInfo.index + 1, 0, node);
+      }
+      renderLayerTree();
+      updateSelectedPropsUI();
+      afterLayerChange();
+    });
+
+    $('moveDownBtn').addEventListener('click', () => {
+      const info = findNodeInfo(selectedId);
+      if (!info) return;
+      const { node, list, index, parent } = info;
+      if (index > 0) {
+        list.splice(index, 1);
+        list.splice(index - 1, 0, node);
+      } else if (parent) {
+        const pInfo = findNodeInfo(parent.id);
+        list.splice(index, 1);
+        pInfo.list.splice(pInfo.index, 0, node);
+      }
+      renderLayerTree();
+      updateSelectedPropsUI();
+      afterLayerChange();
+    });
+
+    $('nestBtn').addEventListener('click', () => {
+      const info = findNodeInfo(selectedId);
+      if (!info) return;
+      const { node, list, index } = info;
+      const folder = (index > 0 && list[index - 1].type === 'group')
+        ? list[index - 1]
+        : (index + 1 < list.length && list[index + 1].type === 'group')
+          ? list[index + 1]
+          : null;
+      if (!folder) return;
+      list.splice(index, 1);
+      folder.children.push(node);
+      folder.expanded = true;
+      renderLayerTree();
+      updateSelectedPropsUI();
+      afterLayerChange();
+    });
+
+    $('outdentBtn').addEventListener('click', () => {
+      const info = findNodeInfo(selectedId);
+      if (!info || !info.parent) return;
+      const pInfo = findNodeInfo(info.parent.id);
+      info.list.splice(info.index, 1);
+      pInfo.list.splice(pInfo.index + 1, 0, info.node);
+      renderLayerTree();
+      updateSelectedPropsUI();
+      afterLayerChange();
+    });
+
+    /* ---------- Render Layer Hierarchy Tree UI ---------- */
+    let draggedId = null;
+
+    function clearDropClasses() {
+      document.querySelectorAll('.layer-row').forEach(el => {
+        el.classList.remove('drop-above', 'drop-below', 'drop-inside');
+      });
+    }
+
+    function renderLayerTree() {
+      const treeEl = $('layerTree');
+      treeEl.replaceChildren();
+      $('layerCount').textContent = countNodes(layers);
+
+      if (!layers.length) {
+        const empty = document.createElement('div');
+        empty.className = 'empty-tree';
+        empty.textContent = 'No layers yet. Click + Paint, + Fill, or + Folder above.';
+        treeEl.appendChild(empty);
+        return;
+      }
+
+      function appendList(list, depth, ancestorHidden) {
+        // Render top-to-bottom (last element in array is top of stack)
+        for (let i = list.length - 1; i >= 0; i--) {
+          const node = list[i];
+          const row = document.createElement('div');
+          row.className = 'layer-row' +
+            (node.id === selectedId ? ' selected' : '') +
+            (ancestorHidden ? ' ancestor-hidden' : '');
+          row.draggable = true;
+          row.dataset.id = node.id;
+
+          // Hierarchy indentation & guide lines
+          if (depth > 0) {
+            const indent = document.createElement('div');
+            indent.className = 'tree-indent';
+            for (let d = 0; d < depth; d++) {
+              const g = document.createElement('div');
+              g.className = 'tree-guide';
+              indent.appendChild(g);
+            }
+            row.appendChild(indent);
+          }
+
+          // Caret for folders
+          if (node.type === 'group') {
+            const caret = document.createElement('button');
+            caret.className = 'caret-btn';
+            caret.textContent = node.expanded ? '▾' : '▸';
+            caret.title = node.expanded ? 'Collapse folder' : 'Expand folder';
+            caret.addEventListener('click', e => {
+              e.stopPropagation();
+              node.expanded = !node.expanded;
+              renderLayerTree();
+            });
+            row.appendChild(caret);
+          } else {
+            const sp = document.createElement('div');
+            sp.className = 'caret-spacer';
+            row.appendChild(sp);
+          }
+
+          // Visibility toggle
+          const vis = document.createElement('button');
+          vis.className = 'vis-btn' + (node.visible ? '' : ' off');
+          vis.textContent = node.visible ? '👁' : '○';
+          vis.title = node.visible ? 'Hide' : 'Show';
+          vis.addEventListener('click', e => {
+            e.stopPropagation();
+            node.visible = !node.visible;
+            renderLayerTree();
+            afterLayerChange();
+          });
+          row.appendChild(vis);
+
+          // Thumbnail / icon (click to target Layer)
+          const thumb = document.createElement('div');
+          const isSel = node.id === selectedId;
+          thumb.className = 'layer-thumb' + (isSel && (editTarget === 'layer' || !node.mask) ? ' active-target' : '');
+          thumb.title = 'Select layer';
+          if (node.type === 'paint') {
+            const img = document.createElement('img');
+            img.dataset.thumbId = node.id;
+            img.style.width = '100%';
+            img.style.height = '100%';
+            img.style.display = node.thumbUrl ? 'block' : 'none';
+            if (node.thumbUrl) img.src = node.thumbUrl;
+            thumb.appendChild(img);
+          } else if (node.type === 'fill') {
+            if (node.generator) {
+              const img = document.createElement('img');
+              img.dataset.thumbId = node.id;
+              img.style.width = '100%';
+              img.style.height = '100%';
+              img.style.display = node.thumbUrl ? 'block' : 'none';
+              if (node.thumbUrl) img.src = node.thumbUrl;
+              thumb.appendChild(img);
+              if (!node.thumbUrl) queueMicrotask(() => updateFillThumbnail(node));
+            } else {
+              thumb.dataset.fillThumb = node.id;
+              thumb.style.background = node.color;
+            }
+          } else {
+            thumb.textContent = '📁';
+            thumb.style.fontSize = '15px';
+          }
+          thumb.addEventListener('click', e => {
+            e.stopPropagation();
+            selectNode(node.id, 'layer');
+          });
+          row.appendChild(thumb);
+
+          // Optional Layer Mask thumbnail
+          if (node.mask) {
+            const linkEl = document.createElement('span');
+            linkEl.className = 'mask-link';
+            linkEl.textContent = '•';
+            row.appendChild(linkEl);
+
+            const mThumb = document.createElement('div');
+            mThumb.className = 'layer-mask-thumb' +
+              (isSel && editTarget === 'mask' ? ' active-target' : '') +
+              (!node.mask.enabled ? ' bypassed' : '');
+            mThumb.title = node.mask.enabled
+              ? 'Click to paint mask (Shift+click to bypass/enable)'
+              : 'Mask bypassed (Shift+click to enable)';
+            const mImg = document.createElement('img');
+            mImg.dataset.maskThumbId = node.id;
+            mImg.style.display = node.mask.thumbUrl ? 'block' : 'none';
+            if (node.mask.thumbUrl) mImg.src = node.mask.thumbUrl;
+            mThumb.appendChild(mImg);
+            mThumb.addEventListener('click', e => {
+              e.stopPropagation();
+              if (e.shiftKey) {
+                node.mask.enabled = !node.mask.enabled;
+                renderLayerTree();
+                updateSelectedPropsUI();
+                afterLayerChange();
+              } else {
+                selectNode(node.id, 'mask');
+              }
+            });
+            row.appendChild(mThumb);
+          }
+
+          // Name & metadata
+          const meta = document.createElement('div');
+          meta.className = 'layer-meta';
+
+          const nameEl = document.createElement('div');
+          nameEl.className = 'layer-name';
+          nameEl.textContent = node.name;
+          nameEl.title = 'Double-click to rename';
+          nameEl.addEventListener('dblclick', e => {
+            e.stopPropagation();
+            const inp = document.createElement('input');
+            inp.type = 'text';
+            inp.className = 'layer-name-input';
+            inp.value = node.name;
+            nameEl.replaceWith(inp);
+            inp.focus();
+            inp.select();
+            const commit = () => {
+              const trimmed = inp.value.trim();
+              if (trimmed && trimmed !== node.name) {
+                node.name = trimmed;
+                renderLayerTree();
+                updateSelectedPropsUI();
+                historyCommit();
+                return;
+              }
+              renderLayerTree();
+              updateSelectedPropsUI();
+            };
+            inp.addEventListener('blur', commit);
+            inp.addEventListener('keydown', ke => {
+              if (ke.key === 'Enter') commit();
+              if (ke.key === 'Escape') renderLayerTree();
+            });
+          });
+          meta.appendChild(nameEl);
+
+          const sub = document.createElement('div');
+          sub.className = 'layer-sub';
+          const modeTxt = node.blendMode === 'passthrough' ? 'Pass Through' : node.blendMode;
+          const opSpan = document.createElement('span');
+          opSpan.dataset.opacityId = node.id;
+          opSpan.textContent = Math.round(node.opacity * 100) + '%';
+          sub.innerHTML = `<span>${node.type}</span><span>&bull;</span><span>${modeTxt}</span><span>&bull;</span>`;
+          sub.appendChild(opSpan);
+          meta.appendChild(sub);
+          row.appendChild(meta);
+
+          // Lock toggle
+          const lock = document.createElement('button');
+          lock.className = 'lock-btn' + (node.locked ? ' locked' : '');
+          lock.textContent = node.locked ? '🔒' : '🔓';
+          lock.title = node.locked ? 'Unlock' : 'Lock';
+          lock.addEventListener('click', e => {
+            e.stopPropagation();
+            node.locked = !node.locked;
+            renderLayerTree();
+          });
+          row.appendChild(lock);
+
+          // Select row
+          row.addEventListener('click', () => selectNode(node.id));
+
+          // Drag-and-drop hierarchy reordering & nesting
+          row.addEventListener('dragstart', e => {
+            draggedId = node.id;
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', String(node.id));
+          });
+
+          row.addEventListener('dragend', () => {
+            draggedId = null;
+            clearDropClasses();
+          });
+
+          row.addEventListener('dragover', e => {
+            if (!draggedId || draggedId === node.id) return;
+            const dragInfo = findNodeInfo(draggedId);
+            if (!dragInfo || isDescendant(dragInfo.node, node.id)) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+
+            const rect = row.getBoundingClientRect();
+            const relY = (e.clientY - rect.top) / rect.height;
+            clearDropClasses();
+            if (node.type === 'group' && relY > 0.25 && relY < 0.75) {
+              row.classList.add('drop-inside');
+            } else if (relY <= 0.5) {
+              row.classList.add('drop-above');
+            } else {
+              row.classList.add('drop-below');
+            }
+          });
+
+          row.addEventListener('dragleave', () => {
+            row.classList.remove('drop-above', 'drop-below', 'drop-inside');
+          });
+
+          row.addEventListener('drop', e => {
+            e.preventDefault();
+            if (!draggedId || draggedId === node.id) return;
+            const rect = row.getBoundingClientRect();
+            const relY = (e.clientY - rect.top) / rect.height;
+            let pos = relY <= 0.5 ? 'above' : 'below';
+            if (node.type === 'group' && relY > 0.25 && relY < 0.75) pos = 'inside';
+            clearDropClasses();
+            const idToMove = draggedId;
+            draggedId = null;
+            moveNode(idToMove, node.id, pos);
+          });
+
+          treeEl.appendChild(row);
+
+          if (node.type === 'group' && node.expanded) {
+            appendList(node.children, depth + 1, ancestorHidden || !node.visible);
+          }
+        }
+      }
+
+      appendList(layers, 0, false);
+    }
+
+    /* ---------- Undo / Redo ---------- */
+    // Snapshot history. Textures live in WebGL render targets, so a snapshot keeps the
+    // pixels (copied into a pooled RT) of every layer and mask that exists at that moment,
+    // plus the whole layer tree, and the project state used by save/load.
+    // Pointer-drag sessions (layer opacity) and text edits (rename, fill colour) are
+    // coalesced, so one gesture is one undo step.
+    const HISTORY_MAX = CONFIG.historyMax;
+    const undoStack = [];
+    const redoStack = [];
+    let historyLocked = 0;
+    let historyBusy = false;
+
+    // The plain-data half of a node, shared by history snapshots and the project file so
+    // the two cannot describe a node differently. Pixels are not part of it.
+    function nodeMeta(n) {
+      const o = {
+        id: n.id, type: n.type, name: n.name, visible: n.visible, locked: n.locked,
+        opacity: n.opacity, blendMode: n.blendMode
+      };
+      if (n.type === 'fill') {
+        o.color = n.color;
+        o.roughness = n.roughness;
+        o.metalness = n.metalness;
+        o.generator = n.generator ?? 0;
+        o.colorB = n.colorB ?? '#000000';
+        o.roughnessB = n.roughnessB ?? 0.5;
+        o.metalnessB = n.metalnessB ?? 0;
+        o.scale = n.scale ?? 8;
+        o.contrast = n.contrast ?? 1;
+        o.seed = n.seed ? [...n.seed] : [0, 0];
+      }
+      if (n.type === 'group') o.expanded = n.expanded;
+      return o;
+    }
+
+    function snapshotNode(list) {
+      return list.map(n => {
+        const snap = nodeMeta(n);
+        if (n.type === 'group') snap.children = snapshotNode(n.children);
+        if (n.mask) {
+          const m = makePaintRT(texRes);
+          blitMat.uniforms.uMap.value = n.mask.rt.texture;
+          runQuad(blitMat, m);
+          snap.mask = { rt: m, enabled: n.mask.enabled, inverted: n.mask.inverted };
+        }
+        if (n.type === 'paint') {
+          const c = makePaintRT(texRes), p = makePaintRT(texRes);
+          blitMat.uniforms.uMap.value = n.colorRT.texture;
+          runQuad(blitMat, c);
+          blitMat.uniforms.uMap.value = n.pbrRT.texture;
+          runQuad(blitMat, p);
+          snap.colorRT = c;
+          snap.pbrRT = p;
+        }
+        return snap;
+      });
+    }
+
+    function disposeSnapshot(list) {
+      for (const s of list) {
+        s.mask?.rt?.dispose();
+        s.colorRT?.dispose();
+        s.pbrRT?.dispose();
+        if (s.children) disposeSnapshot(s.children);
+      }
+    }
+
+    function countSnapshot(list) {
+      let c = 0;
+      for (const s of list) {
+        c++;
+        if (s.children) c += countSnapshot(s.children);
+      }
+      return c;
+    }
+
+    function brushState() {
+      return {
+        color: $('brushColor').value,
+        size: +$('brushSize').value,
+        hardness: +$('brushHardness').value,
+        opacity: +$('brushOpacity').value,
+        rough: +$('brushRough').value,
+        metal: +$('brushMetal').value,
+        maskVal: brush.maskVal,
+        chColor: brush.chColor, chRough: brush.chRough, chMetal: brush.chMetal,
+        view: $('view').value,
+        tool: brush.tool
+      };
+    }
+
+    function makeHistoryState() {
+      return {
+        layers: snapshotNode(layers),
+        selectedId,
+        editTarget,
+        nextLayerId,
+        layerCounter: { ...layerCounter },
+        brush: brushState(),
+        count: countSnapshot(layers)
+      };
+    }
+
+    // The state the document was in when the model was loaded or a project was opened:
+    // the same snapshot every other undo step takes. This used to be a second, hand-written
+    // copy walk that could drift from snapshotNode (it already missed a node gaining a
+    // mask), so there is now only one way a snapshot is made.
+    function makeInitialState() {
+      return makeHistoryState();
+    }
+
+    function pushHistoryState(state) {
+      undoStack.push(state);
+      while (undoStack.length > HISTORY_MAX + 1) disposeSnapshot(undoStack.shift().layers);
+      redoStack.forEach(s => disposeSnapshot(s.layers));
+      redoStack.length = 0;
+      updateHistoryButtons();
+    }
+
+    let gestureCommitted = false;
+
+    // One undo step per gesture. The step is the *before* state: the first commit of a
+    // gesture pushes a fresh copy of it, and further commits in the same gesture are
+    // no-ops. A stroke therefore leaves the document exactly as it was before it.
+    function historyCommit() {
+      if (historyLocked || historyBusy) return;
+      if (gestureCommitted) {
+        gestureCommitted = false;
+        return;
+      }
+      pushHistoryState(makeHistoryState());
+    }
+
+    function undo() {
+      if (historyBusy || undoStack.length < 2) return;
+      historyBusy = true;
+      const cur = undoStack.pop();
+      redoStack.push(cur);
+      const prev = undoStack[undoStack.length - 1];
+      restoreSnapshotState(prev);
+      historyBusy = false;
+      updateHistoryButtons();
+      showToast('Undo');
+    }
+
+    function redo() {
+      if (historyBusy || !redoStack.length) return;
+      historyBusy = true;
+      const next = redoStack.pop();
+      undoStack.push(next);
+      restoreSnapshotState(next);
+      historyBusy = false;
+      updateHistoryButtons();
+      showToast('Redo');
+    }
+
+    function initHistory() {
+      undoStack.forEach(s => disposeSnapshot(s.layers));
+      redoStack.forEach(s => disposeSnapshot(s.layers));
+      undoStack.length = 0;
+      redoStack.length = 0;
+      const initial = makeInitialState();
+      undoStack.push(initial);
+      gestureCommitted = false;
+      updateHistoryButtons();
+    }
+
+    function updateHistoryButtons() {
+      const u = $('undoBtn'), r = $('redoBtn');
+      if (!u || !r) return;
+      u.disabled = undoStack.length < 2;
+      r.disabled = redoStack.length === 0;
+      u.title = undoStack.length < 2
+        ? 'Nothing to undo (Ctrl+Z)'
+        : `Undo (Ctrl+Z) — ${undoStack.length - 1} step(s)`;
+    }
+
+    // Build live nodes from a snapshot, with fresh render targets, then swap the tree in.
+    function rebuildFromSnapshot(list) {
+      return list.map(s => {
+        const node = {
+          id: s.id, type: s.type, name: s.name, visible: s.visible, locked: s.locked,
+          opacity: s.opacity, blendMode: s.blendMode, mask: null, thumbUrl: null
+        };
+        if (s.type === 'fill') {
+          node.color = s.color;
+          node.roughness = s.roughness;
+          node.metalness = s.metalness;
+          node.generator = s.generator ?? 0;
+          node.colorB = s.colorB ?? '#000000';
+          node.roughnessB = s.roughnessB ?? 0.5;
+          node.metalnessB = s.metalnessB ?? 0;
+          node.scale = s.scale ?? 8;
+          node.contrast = s.contrast ?? 1;
+          node.seed = s.seed ? [...s.seed] : [0, 0];
+        }
+        if (s.type === 'group') {
+          node.expanded = s.expanded;
+          node.children = rebuildFromSnapshot(s.children);
+        }
+        if (s.mask) {
+          const m = makePaintRT(texRes);
+          blitMat.uniforms.uMap.value = s.mask.rt.texture;
+          runQuad(blitMat, m);
+          node.mask = { rt: m, enabled: s.mask.enabled, inverted: s.mask.inverted, thumbUrl: null };
+        }
+        if (s.type === 'paint') {
+          const c = makePaintRT(texRes), p = makePaintRT(texRes);
+          blitMat.uniforms.uMap.value = s.colorRT.texture;
+          runQuad(blitMat, c);
+          blitMat.uniforms.uMap.value = s.pbrRT.texture;
+          runQuad(blitMat, p);
+          node.colorRT = c;
+          node.pbrRT = p;
+        }
+        return node;
+      });
+    }
+
+    function restoreSnapshotState(state) {
+      const old = layers;
+      layers = rebuildFromSnapshot(state.layers);
+      old.forEach(disposeNodeRTs);
+
+      selectedId = state.selectedId;
+      editTarget = state.editTarget;
+      nextLayerId = state.nextLayerId;
+      layerCounter = { ...state.layerCounter };
+
+      const b = state.brush;
+      if (b) {
+        $('brushColor').value = b.color;
+        $('brushHex').textContent = b.color;
+        $('brushSize').value = b.size;
+        $('brushSizeVal').textContent = (+b.size).toFixed(2);
+        $('brushHardness').value = b.hardness;
+        $('brushHardnessVal').textContent = Math.round(b.hardness * 100) + '%';
+        $('brushOpacity').value = b.opacity;
+        $('brushOpacityVal').textContent = Math.round(b.opacity * 100) + '%';
+        $('brushRough').value = b.rough;
+        $('brushRoughVal').textContent = (+b.rough).toFixed(2);
+        $('brushMetal').value = b.metal;
+        $('brushMetalVal').textContent = (+b.metal).toFixed(2);
+        brush.chColor = b.chColor; brush.chRough = b.chRough; brush.chMetal = b.chMetal;
+        $('chColor').classList.toggle('on', brush.chColor);
+        $('chRough').classList.toggle('on', brush.chRough);
+        $('chMetal').classList.toggle('on', brush.chMetal);
+        setMaskBrushVal(b.maskVal);
+        if (b.tool) setTool(b.tool);
+        if (b.view && $('view').value !== b.view) $('view').value = b.view;
+      }
+
+      refreshNodeThumbnails(layers);
+      renderLayerTree();
+      updateSelectedPropsUI();
+      compositeAll();
+      applyView();
+    }
+
+    function refreshNodeThumbnails(list) {
+      for (const n of list) {
+        if (n.type === 'paint') updatePaintThumbnail(n);
+        if (n.mask) updateMaskThumbnail(n);
+        if (n.type === 'group') refreshNodeThumbnails(n.children);
+      }
+    }
+
+    // Called once a change to the document has happened.
+    function afterLayerChange() {
+      compositeAll();
+      historyCommit();
+    }
+
+    $('undoBtn').addEventListener('click', undo);
+    $('redoBtn').addEventListener('click', redo);
+
+    /* ---------- Save / Load Project ---------- */
+    // A project is one file: a JSON header followed by the raw RGBA bytes of every paint
+    // layer, PBR layer and mask, plus the model's own file bytes. Nothing is uploaded
+    // anywhere; the pixels are read back from the GPU when saving and uploaded on load.
+    const PROJECT_MAGIC = 'LPPROJ1\n';
+    let modelFileInfo = null;   // { name, bytes: ArrayBuffer } of the loaded model
+    let modelSource = 'default';
+
+    function setProjectStatus(msg, isError = false) {
+      const el = $('projectStatus');
+      if (!el) return;
+      el.textContent = msg;
+      el.style.color = isError ? 'var(--danger)' : 'var(--text-dim)';
+    }
+
+    // Layer and mask pixels are 8-bit and mostly flat colour, so each texture is stored
+    // zlib-deflated (DecompressionStream, built into the browser). A 1024 layer drops from
+    // 4 MB to a few tens of KB.
+    const canDeflate = typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined';
+
+    async function deflate(u8) {
+      if (!canDeflate) return { raw: true, data: u8 };
+      const cs = new CompressionStream('deflate');
+      const stream = new Blob([u8]).stream().pipeThrough(cs);
+      return { raw: false, data: new Uint8Array(await new Response(stream).arrayBuffer()) };
+    }
+
+    async function inflate(u8, raw) {
+      if (raw) return u8;
+      const ds = new DecompressionStream('deflate');
+      const stream = new Blob([u8]).stream().pipeThrough(ds);
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    }
+
+    function readRTBytes(rt, n) {
+      const buf = new Uint8Array(n * n * 4);
+      renderer.readRenderTargetPixels(rt, 0, 0, n, n, buf);
+      return buf;
+    }
+
+    // Put an RGBA buffer (a saved texture, or a texture an undo marker recorded) back into
+    // a paint/mask target so it reads back byte for byte. flipY = false is measured, not
+    // assumed: with it, the first 4 bytes land in the target's first row (v = 0), the same
+    // place the writer read them from. flipY = true mirrored the image, which turned every
+    // restored stroke and every mask loaded from a project upside down.
+    function writeRTBytes(rt, n, bytes) {
+      const tex = new THREE.DataTexture(bytes, n, n, THREE.RGBAFormat);
+      tex.flipY = false;
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.generateMipmaps = false;
+      tex.needsUpdate = true;
+      blitMat.uniforms.uMap.value = tex;
+      runQuad(blitMat, rt);
+      tex.dispose();
+    }
+
+    function serializeNode(list) {
+      return list.map(n => {
+        const o = nodeMeta(n);
+        if (n.type === 'group') o.children = serializeNode(n.children);
+        if (n.mask) o.mask = { enabled: n.mask.enabled, inverted: n.mask.inverted };
+        return o;
+      });
+    }
+
+    // Visits every node of the tree, parents before their children.
+    function walkNodes(list, fn) {
+      for (const n of list) {
+        fn(n);
+        if (n.type === 'group' && n.children) walkNodes(n.children, fn);
+      }
+    }
+
+    // Every render target of the document, in the order a project file stores them:
+    // a paint layer's colour then its PBR map, then its mask. The loader reads them back
+    // in this same order, so both sides must go through this function.
+    function collectRTs(list) {
+      const out = [];
+      walkNodes(list, n => {
+        if (n.type === 'paint') out.push(n.colorRT, n.pbrRT);
+        if (n.mask) out.push(n.mask.rt);
+      });
+      return out;
+    }
+
+    function canvasBytes() {
+      const cv = renderer.domElement;
+      const gl = renderer.getContext();
+      const w = cv.width, h = cv.height;
+      const px = new Uint8Array(w * h * 4);
+      const prev = renderer.getRenderTarget();
+      renderer.setRenderTarget(null);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      renderer.setRenderTarget(prev);
+      return { width: w, height: h, bytes: px };
+    }
+
+    function serializeCamera() {
+      return {
+        position: camera.position.toArray(),
+        target: controls.target.toArray(),
+        up: camera.up.toArray()
+      };
+    }
+
+    async function saveProject() {
+      if (!modelRoot || !posRT) return fail('nothing to save yet: load a model first');
+      setProjectStatus('saving…');
+      const n = texRes;
+      const rts = collectRTs(layers);
+      // Texture chunks: one per RT, each deflated, with its length kept in the header.
+      // A paint layer's roughness/metalness map is all zero bytes when nothing has been
+      // painted into it, so empty textures are recorded and skipped instead of stored.
+      const chunks = [];
+      for (const rt of rts) {
+        const bytes = readRTBytes(rt, n);
+        let empty = true, opaque = true;
+        for (let i = 0; i < bytes.length; i += 4) {
+          if (empty && (bytes[i] || bytes[i + 1] || bytes[i + 2] || bytes[i + 3])) empty = false;
+          if (opaque && bytes[i + 3] !== 255) opaque = false;
+          if (!empty && !opaque) break;
+        }
+        if (empty) {
+          chunks.push({ raw: true, empty: true, data: new Uint8Array(0) });
+        } else {
+          // A texture whose alpha is all 0 (or all 255) keeps that constant alpha; any
+          // other alpha plane is stored too, otherwise a painted stroke would come back
+          // invisible.
+          let alphaMode = 0; // 0 = constant 0, 1 = constant 255, 2 = store the plane
+          if (opaque) alphaMode = 1;
+          else {
+            let first = bytes[3], varies = false;
+            for (let i = 7; i < bytes.length; i += 4) {
+              if (bytes[i] !== first) { varies = true; break; }
+            }
+            alphaMode = varies ? 2 : (first === 0 ? 0 : first === 255 ? 1 : 3);
+          }
+          // Opaque or not, RGB stores the same pixels as RGBA and deflates much smaller
+          // (the alpha plane of a paint layer is nearly uniform, which costs more to store
+          // than it saves), so the alpha flag is kept per texture instead.
+          const planes = (n * n) * (alphaMode === 2 ? 4 : 3);
+          const packed = new Uint8Array(planes);
+          for (let p = 0, q = 0; p < bytes.length; p += 4) {
+            packed[q++] = bytes[p]; packed[q++] = bytes[p + 1]; packed[q++] = bytes[p + 2];
+            if (alphaMode === 2) packed[q++] = bytes[p + 3];
+          }
+          const d = await deflate(packed);
+          chunks.push({ raw: d.raw, empty: false, alphaMode, constAlpha: alphaMode === 3 ? bytes[3] : 0, data: d.data });
+        }
+      }
+
+      const header = {
+        format: PROJECT_MAGIC.trim(),
+        version: 1,
+        savedAt: new Date().toISOString(),
+        res: n,
+        model: modelFileInfo
+          ? { name: modelFileInfo.name, source: 'file' }
+          : { name: 'torus-knot', source: 'default' },
+        meshSelection: $('meshSel').value,
+        layers: serializeNode(layers),
+        selectedId,
+        editTarget,
+        nextLayerId,
+        layerCounter: { ...layerCounter },
+        brush: brushState(),
+        camera: serializeCamera(),
+        preview: canvasBytes(),
+        textures: chunks.map(c => ({
+          len: c.data.length, raw: c.raw ? 1 : 0, empty: c.empty ? 1 : 0,
+          alpha: c.empty ? 0 : c.alphaMode, constAlpha: c.constAlpha || 0
+        }))
+      };
+
+      const enc = new TextEncoder();
+      let json = enc.encode(JSON.stringify(header));
+      const padded = new Uint8Array(json.length + (4 - (json.length % 4)) % 4);
+      padded.set(json);
+      padded.fill(0x20, json.length);
+      const jsonLen = padded.length;
+      const head = enc.encode(PROJECT_MAGIC + String(jsonLen).padStart(10, '0') + '\n');
+
+      const modelBytes = modelFileInfo ? new Uint8Array(modelFileInfo.bytes) : new Uint8Array(0);
+
+      const blob = new Blob([head, padded, modelBytes, ...chunks.map(c => c.data)], { type: 'application/octet-stream' });
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+      const link = document.createElement('a');
+      link.download = `${(modelFileInfo ? modelFileInfo.name.replace(/\.[^.]+$/, '') : 'little-painter')}-${stamp}.lpproj`;
+      link.href = URL.createObjectURL(blob);
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+      setProjectStatus(`saved ${(blob.size / 1048576).toFixed(1)} MB`);
+      showToast('Project saved');
+    }
+
+    async function loadProjectFile(file) {
+      historyLocked++;
+      historyBusy = true;
+      setProjectStatus('loading…');
+      // A project that fails to load halfway must not leave its model bytes attached: the
+      // next Save would then write a model that does not match the layers it saved with.
+      // So the loaded model is recorded in a local and only committed once loading succeeds.
+      let loadedModel = null;
+      try {
+        const buf = new Uint8Array(await file.arrayBuffer());
+        const magic = new TextDecoder().decode(buf.subarray(0, PROJECT_MAGIC.length));
+        if (magic !== PROJECT_MAGIC) throw new Error('not a Little Painter project file');
+        const lenStart = PROJECT_MAGIC.length;
+        const jsonLen = parseInt(new TextDecoder().decode(buf.subarray(lenStart, lenStart + 10)), 10);
+        const jsonStart = lenStart + 11;
+        const header = JSON.parse(new TextDecoder().decode(buf.subarray(jsonStart, jsonStart + jsonLen)).trim());
+
+        // 1. model (its byte length = whatever is left after the texture chunks)
+        let offset = jsonStart + jsonLen;
+        const chunkTable = header.textures || [];
+        const chunkTotal = chunkTable.reduce((a, c) => a + c.len, 0);
+        if (header.model && header.model.source === 'file') {
+          const name = header.model.name;
+          const modelLen = buf.length - offset - chunkTotal;
+          if (modelLen <= 0) throw new Error('project file is truncated');
+          const modelBytes = buf.slice(offset, offset + modelLen).buffer;
+          offset += modelLen;
+          const ext = name.split('.').pop().toLowerCase();
+          let root;
+          if (ext === 'glb') root = (await gltfLoader.parseAsync(modelBytes, '')).scene;
+          else if (ext === 'obj') {
+            root = new OBJLoader().parse(new TextDecoder().decode(modelBytes));
+            root.traverse(o => { if (o.isMesh) o.material = pbrDefault; });
+          } else if (ext === 'fbx') root = new FBXLoader().parse(modelBytes, '');
+          else throw new Error(`.${ext} not supported (use .glb, .obj or .fbx)`);
+          setModel(root);
+          loadedModel = { name, bytes: modelBytes };
+        } else {
+          loadDefault();
+        }
+
+        // 2. resolution + layer stack
+        const n = header.res;
+        $('res').value = String(n);
+        if (texRes !== n) {
+          allocSharedRTs(n);
+          posRT?.dispose();
+          norRT?.dispose();
+          posRT = makeFloatRT(n);
+          norRT = makeFloatRT(n);
+        }
+        if (header.meshSelection && [...$('meshSel').options].some(o => o.value === header.meshSelection)) {
+          $('meshSel').value = header.meshSelection;
+        }
+
+        layers.forEach(disposeNodeRTs);
+        layers = [];
+        nextLayerId = 1;
+        layerCounter = { paint: 1, fill: 1, group: 1 };
+
+        const rtChunks = [];
+        const build = (list) => list.map(o => {
+          const node = {
+            id: o.id, type: o.type, name: o.name, visible: o.visible, locked: o.locked,
+            opacity: o.opacity, blendMode: o.blendMode, mask: null, thumbUrl: null
+          };
+          if (o.type === 'fill') {
+            node.color = o.color;
+            node.roughness = o.roughness;
+            node.metalness = o.metalness;
+            node.generator = o.generator ?? 0;
+            node.colorB = o.colorB ?? '#000000';
+            node.roughnessB = o.roughnessB ?? 0.5;
+            node.metalnessB = o.metalnessB ?? 0;
+            node.scale = o.scale ?? 8;
+            node.contrast = o.contrast ?? 1;
+            node.seed = o.seed ? [...o.seed] : [0, 0];
+          }
+          if (o.type === 'group') {
+            node.expanded = o.expanded;
+            node.children = build(o.children || []);
+          }
+          if (o.mask) {
+            const m = makePaintRT(n);
+            node.mask = { rt: m, enabled: o.mask.enabled, inverted: o.mask.inverted, thumbUrl: null };
+          }
+          if (o.type === 'paint') {
+            node.colorRT = makePaintRT(n);
+            node.pbrRT = makePaintRT(n);
+          }
+          return node;
+        });
+        layers = build(header.layers);
+        nextLayerId = header.nextLayerId || (countNodes(layers) + 1);
+        layerCounter = header.layerCounter || layerCounter;
+
+        // 3. pixels, in the same order the writer used (collectRTs, not a second walk)
+        const flat = collectRTs(layers);
+        const size = n * n * 4;
+        for (let k = 0; k < flat.length; k++) {
+          const meta = chunkTable[k];
+          if (!meta) {
+            // older file without a chunk table: plain RGBA follows
+            if (offset + size > buf.length) throw new Error('project file is truncated (textures)');
+            writeRTBytes(flat[k], n, buf.subarray(offset, offset + size));
+            offset += size;
+            continue;
+          }
+          const chunk = buf.subarray(offset, offset + meta.len);
+          offset += meta.len;
+          if (meta.empty) {
+            clearRT(flat[k], 0, 0, 0, 0);
+            continue;
+          }
+          const data = await inflate(chunk, !!meta.raw);
+          const alphaMode = meta.alpha ?? 0;
+          const stride = alphaMode === 2 ? 4 : 3;
+          if (data.length !== (n * n) * stride) throw new Error('texture chunk has the wrong size');
+          const rgba = new Uint8Array(size);
+          const alpha = alphaMode === 1 ? 255 : alphaMode === 3 ? (meta.constAlpha || 0) : 0;
+          for (let p = 0, q = 0; p < data.length; p += stride, q += 4) {
+            rgba[q] = data[p]; rgba[q + 1] = data[p + 1]; rgba[q + 2] = data[p + 2];
+            rgba[q + 3] = alphaMode === 2 ? data[p + 3] : alpha;
+          }
+          writeRTBytes(flat[k], n, rgba);
+        }
+
+        // 4. state, brush, camera
+        selectedId = header.selectedId ?? (layers.length ? layers[layers.length - 1].id : null);
+        editTarget = header.editTarget || 'layer';
+        if (header.brush) {
+          const b = header.brush;
+          $('brushColor').value = b.color; $('brushHex').textContent = b.color;
+          $('brushSize').value = b.size; $('brushSizeVal').textContent = (+b.size).toFixed(2);
+          $('brushHardness').value = b.hardness; $('brushHardnessVal').textContent = Math.round(b.hardness * 100) + '%';
+          $('brushOpacity').value = b.opacity; $('brushOpacityVal').textContent = Math.round(b.opacity * 100) + '%';
+          $('brushRough').value = b.rough; $('brushRoughVal').textContent = (+b.rough).toFixed(2);
+          $('brushMetal').value = b.metal; $('brushMetalVal').textContent = (+b.metal).toFixed(2);
+          brush.chColor = b.chColor; brush.chRough = b.chRough; brush.chMetal = b.chMetal;
+          $('chColor').classList.toggle('on', brush.chColor);
+          $('chRough').classList.toggle('on', brush.chRough);
+          $('chMetal').classList.toggle('on', brush.chMetal);
+          setMaskBrushVal(b.maskVal);
+          if (b.view) $('view').value = b.view;
+          if (b.tool) setTool(b.tool);
+        }
+        if (header.camera) {
+          camera.position.fromArray(header.camera.position);
+          camera.up.fromArray(header.camera.up);
+          controls.target.fromArray(header.camera.target);
+          controls.update();
+        }
+
+        refreshNodeThumbnails(layers);
+        renderLayerTree();
+        updateSelectedPropsUI();
+        compositeAll();
+        applyView();
+        initHistory();
+        modelFileInfo = loadedModel;
+        modelSource = loadedModel ? 'file' : 'default';
+        setProjectStatus(`loaded ${file.name}`);
+        showToast('Project loaded');
+      } catch (err) {
+        console.error(err);
+        modelFileInfo = null;
+        modelSource = 'default';
+        setProjectStatus('load failed', true);
+        showToast('Could not load project: ' + (err.message || err));
+      } finally {
+        historyLocked = 0;
+        historyBusy = false;
+      }
+    }
+
+    $('saveProject').addEventListener('click', saveProject);
+    $('openProject').addEventListener('change', e => {
+      const f = e.target.files[0];
+      if (!f) return;
+      e.target.value = '';
+      loadProjectFile(f);
+    });
+
+    /* ---------- Export PNG ---------- */
+    // Every export pass reads a composited target and writes one flat RGBA image. The shader
+    // decides what goes in the channels; the readback and the flip are shared.
+    const EXPORT_MATS = {
+      // Base Color is colour, so it leaves in sRGB (the display curve). pow(rgb, 1/2.2) is
+      // the gamma curve, close to but not the same as sRGB; use the exact one.
+      albedo: `
+        uniform sampler2D uMap;
+        varying vec2 vUv;
+        void main() {
+          vec4 t = texture2D(uMap, vUv);
+          vec3 c = clamp(t.rgb, 0.0, 1.0);
+          vec3 srgb = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+          gl_FragColor = vec4(srgb, 1.0);
+        }`,
+      // Roughness and metalness are data, not colour: written linear, no curve at all.
+      roughness: `
+        uniform sampler2D uMap;
+        varying vec2 vUv;
+        void main() {
+          float r = clamp(texture2D(uMap, vUv).g, 0.0, 1.0);
+          gl_FragColor = vec4(vec3(r), 1.0);
+        }`,
+      metalness: `
+        uniform sampler2D uMap;
+        varying vec2 vUv;
+        void main() {
+          float m = clamp(texture2D(uMap, vUv).b, 0.0, 1.0);
+          gl_FragColor = vec4(vec3(m), 1.0);
+        }`,
+      // ORM as glTF/Unity/Unreal expect it: R = occlusion, G = roughness, B = metalness.
+      // There is no occlusion channel yet, so R is 1.0 (fully unoccluded).
+      orm: `
+        uniform sampler2D uMap;
+        varying vec2 vUv;
+        void main() {
+          vec4 t = texture2D(uMap, vUv);
+          gl_FragColor = vec4(1.0, clamp(t.g, 0.0, 1.0), clamp(t.b, 0.0, 1.0), 1.0);
+        }`,
+      // The bake already stores the normal encoded as n * 0.5 + 0.5 (see the bake shader),
+      // so this is a straight copy into an 8-bit image. Decoding it first would clamp every
+      // negative component and darken the whole map.
+      normal: `
+        uniform sampler2D uMap;
+        varying vec2 vUv;
+        void main() {
+          gl_FragColor = vec4(clamp(texture2D(uMap, vUv).rgb, 0.0, 1.0), 1.0);
+        }`
+    };
+
+    // Which composited target each export reads.
+    const EXPORT_SOURCE = {
+      albedo: () => compColorRT,
+      roughness: () => compPbrRT,
+      metalness: () => compPbrRT,
+      orm: () => compPbrRT,
+      normal: () => norRT
+    };
+
+    function exportTexture(kind) {
+      const src = EXPORT_SOURCE[kind]?.();
+      const shader = EXPORT_MATS[kind];
+      if (!src || !shader) return;
+      const n = texRes;
+      const tmpRT = makePaintRT(n);
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { uMap: { value: src.texture } },
+        vertexShader: quadVert,
+        fragmentShader: shader
+      });
+      runQuad(mat, tmpRT);
+      const buf = new Uint8Array(n * n * 4);
+      renderer.readRenderTargetPixels(tmpRT, 0, 0, n, n, buf);
+      mat.dispose();
+      tmpRT.dispose();
+
+      // readPixels hands back bottom-up rows, so the file gets the flip.
+      const link = document.createElement('a');
+      link.download = `littlepainter_${kind}_${n}.png`;
+      link.href = rtPixelsToDataUrl(buf, n, true);
+      link.click();
+    }
+
+    function exportAllTextures() {
+      // A browser only allows one download per gesture, and too many at once gets blocked, so
+      // they are staggered; each is a real file the user can find in their downloads folder.
+      const kinds = ['albedo', 'roughness', 'metalness', 'orm', 'normal'];
+      kinds.forEach((kind, i) => setTimeout(() => exportTexture(kind), i * 250));
+      showToast(`Exporting ${kinds.length} textures`);
+    }
+
+    const exportMenu = $('exportMenu');
+
+    // Put the menu under its button, right-aligned, and flip it up if it would run off the
+    // bottom of the window.
+    function placeExportMenu() {
+      const btn = $('exportMenuBtn').getBoundingClientRect();
+      exportMenu.hidden = false;
+      const m = exportMenu.getBoundingClientRect();
+      let left = btn.right - m.width;
+      left = Math.max(8, Math.min(left, innerWidth - m.width - 8));
+      let top = btn.bottom + 4;
+      if (top + m.height > innerHeight - 8) top = Math.max(8, btn.top - m.height - 4);
+      exportMenu.style.left = `${Math.round(left)}px`;
+      exportMenu.style.top = `${Math.round(top)}px`;
+    }
+
+    $('exportMenuBtn').addEventListener('click', e => {
+      e.stopPropagation();
+      if (exportMenu.hidden) placeExportMenu();
+      else exportMenu.hidden = true;
+    });
+    addEventListener('click', () => { exportMenu.hidden = true; });
+    exportMenu.addEventListener('click', e => {
+      const kind = e.target.closest('button')?.dataset.export;
+      if (!kind) return;
+      exportMenu.hidden = true;
+      if (kind === 'all') exportAllTextures();
+      else exportTexture(kind);
+    });
+
+    /* ---------- Lighting & Background ---------- */
+    // The light orbits on a timer; the angle is applied to the sun every frame it runs.
+    let lightAutoTimer = null;
+    function setLightAuto(on) {
+      lighting.auto = on;
+      $('lightAuto').classList.toggle('active', on);
+      clearInterval(lightAutoTimer);
+      lightAutoTimer = null;
+      if (!on) return;
+      const stepMs = 50;
+      lightAutoTimer = setInterval(() => {
+        applyLightAngle(lighting.angle + lighting.speed * (stepMs / 1000));
+      }, stepMs);
+    }
+
+    $('lightAngle').addEventListener('input', e => {
+      setLightAuto(false);          // taking the slider back is a clear "I'll drive"
+      applyLightAngle(+e.target.value);
+      saveLook({ lightAngle: Math.round(lighting.angle) });
+    });
+    $('lightAuto').addEventListener('click', () => setLightAuto(!lighting.auto));
+
+    for (const color of CONFIG.bgPresets) {
+      const b = document.createElement('button');
+      b.dataset.color = color;
+      b.style.background = color;
+      b.title = `Background ${color}`;
+      b.addEventListener('click', () => setBgColor(color));
+      $('bgSwatches').appendChild(b);
+    }
+    $('bgColor').addEventListener('input', e => setBgColor(e.target.value));
+
+    {
+      const look = loadLook();
+      setBgColor(look.bg || CONFIG.bgColor, false);
+      if (typeof look.lightAngle === 'number') {
+        applyLightAngle(look.lightAngle);
+        $('lightAngle').value = Math.round(lighting.angle);
+      }
+    }
+
+    /* ---------- Collapsible Docks ---------- */
+    // Collapsing gives the viewport the panel's width; the rail keeps the toggle reachable.
+    const DOCK_STATE_KEY = 'littlepainter.docks';
+
+    function setDockCollapsed(side, collapsed) {
+      const app = $('app');
+      app.classList.toggle(`${side}-collapsed`, collapsed);
+      const btn = $(side === 'left' ? 'leftDockToggle' : 'rightDockToggle');
+      const pointing = side === 'left' ? '▶' : '◀';
+      const opening = side === 'left' ? '◀' : '▶';
+      btn.textContent = collapsed ? pointing : opening;
+      btn.title = `${collapsed ? 'Expand' : 'Collapse'} ${side === 'left' ? 'Properties' : 'Layers'} (Ctrl+${side === 'left' ? '1' : '2'})`;
+      try {
+        localStorage.setItem(DOCK_STATE_KEY, JSON.stringify({
+          left: app.classList.contains('left-collapsed'),
+          right: app.classList.contains('right-collapsed')
+        }));
+      } catch { }
+      // The canvas changed size, so the viewport has to follow or the model is drawn at the
+      // old aspect ratio.
+      resize();
+    }
+
+    function toggleDock(side) {
+      setDockCollapsed(side, !$('app').classList.contains(`${side}-collapsed`));
+    }
+
+    $('leftDockToggle').addEventListener('click', () => toggleDock('left'));
+    $('rightDockToggle').addEventListener('click', () => toggleDock('right'));
+
+    // Restore whatever the user left open last time.
+    try {
+      const saved = JSON.parse(localStorage.getItem(DOCK_STATE_KEY) || '{}');
+      if (saved.left) setDockCollapsed('left', true);
+      if (saved.right) setDockCollapsed('right', true);
+    } catch { }
+
+    /* ---------- Keyboard Shortcuts ---------- */
+    addEventListener('keydown', e => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      const k = e.key.toLowerCase();
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && k === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+        return;
+      }
+      if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) {
+        e.preventDefault();
+        redo();
+        return;
+      }
+      if (mod && k === 's') {
+        e.preventDefault();
+        saveProject();
+        return;
+      }
+      if (mod && k === '1') {
+        e.preventDefault();
+        toggleDock('left');
+        return;
+      }
+      if (mod && k === '2') {
+        e.preventDefault();
+        toggleDock('right');
+        return;
+      }
+      if (mod) return;
+      if (k === 'b') setTool('brush');
+      else if (k === 'e') setTool('eraser');
+      else if (k === 'v') setTool('orbit');
+      else if (k === 'x' && editTarget === 'mask') setMaskBrushVal(brush.maskVal >= 0.5 ? 0.0 : 1.0);
+      else if (e.key === '[') {
+        const el = $('brushSize');
+        el.value = Math.max(+el.min, +el.value - 0.02).toFixed(3);
+        $('brushSizeVal').textContent = (+el.value).toFixed(2);
+      } else if (e.key === ']') {
+        const el = $('brushSize');
+        el.value = Math.min(+el.max, +el.value + 0.02).toFixed(3);
+        $('brushSizeVal').textContent = (+el.value).toFixed(2);
+      }
+    });
+
+    /* ---------- UV layout window ---------- */
+    const uvCache = document.createElement('canvas');
+    uvCache.width = uvCache.height = 1024;
+    let hitUV = null, popupCanvas = null, popup = null;
+
+    function buildUVCache() {
+      const S = uvCache.width, c = uvCache.getContext('2d');
+      c.fillStyle = '#111318'; c.fillRect(0, 0, S, S);
+      c.strokeStyle = '#2a2f3a'; c.lineWidth = 1; c.beginPath();
+      for (let i = 0; i <= 10; i++) {
+        const p = i / 10 * S;
+        c.moveTo(p, 0); c.lineTo(p, S);
+        c.moveTo(0, p); c.lineTo(S, p);
+      }
+      c.stroke();
+      for (const mesh of active) {
+        const geo = mesh.geometry, uv = geo.attributes.uv, idx = geo.index;
+        const n = idx ? idx.count : uv.count, at = k => idx ? idx.getX(k) : k;
+        c.strokeStyle = `hsla(${(meshes.indexOf(mesh) * 67 + 200) % 360},85%,65%,0.55)`;
+        c.lineWidth = 1;
+        c.beginPath();
+        for (let i = 0; i + 2 < n; i += 3) {
+          const a = at(i), b = at(i + 1), d = at(i + 2);
+          c.moveTo(uv.getX(a) * S, (1 - uv.getY(a)) * S);
+          c.lineTo(uv.getX(b) * S, (1 - uv.getY(b)) * S);
+          c.lineTo(uv.getX(d) * S, (1 - uv.getY(d)) * S);
+          c.closePath();
+        }
+        c.stroke();
+      }
+      c.strokeStyle = '#778'; c.lineWidth = 2; c.strokeRect(0, 0, S, S);
+    }
+
+    function drawUV() {
+      const targets = [!$('uvPanel').hidden && $('uvCanvas'), popupCanvas].filter(Boolean);
+      for (const cv of targets) {
+        const c = cv.getContext('2d'), W = cv.width, H = cv.height;
+        c.drawImage(uvCache, 0, 0, W, H);
+        if (hitUV) {
+          const x = hitUV.x * W, y = (1 - hitUV.y) * H;
+          c.fillStyle = '#ff0'; c.beginPath(); c.arc(x, y, 5, 0, Math.PI * 2); c.fill();
+          c.strokeStyle = '#ff08'; c.lineWidth = 1; c.beginPath();
+          c.moveTo(x, 0); c.lineTo(x, H); c.moveTo(0, y); c.lineTo(W, y); c.stroke();
+        }
+      }
+    }
+
+    $('uvToggle').addEventListener('click', () => {
+      if (popup && !popup.closed) { popup.focus(); return; }
+      $('uvPanel').hidden = !$('uvPanel').hidden;
+      drawUV();
+    });
+
+    $('uvPop').addEventListener('click', () => {
+      popup = window.open('', 'uvlayout', 'width=700,height=700');
+      if (!popup) return fail('pop-up blocked: allow pop-ups for this page');
+      popup.document.title = 'UV Layout';
+      popup.document.body.style.cssText = 'margin:0;background:#16181d;display:grid;place-items:center;height:100vh';
+      const cv = popup.document.createElement('canvas');
+      cv.width = cv.height = 1024;
+      cv.style.cssText = 'max-width:100vw;max-height:100vh;aspect-ratio:1';
+      popup.document.body.replaceChildren(cv);
+      popupCanvas = cv;
+      $('uvPanel').hidden = true;
+      popup.addEventListener('pagehide', () => { popupCanvas = null; popup = null; });
+      drawUV();
+    });
+    addEventListener('beforeunload', () => popup?.close());
+
+    /* ---------- Loop ---------- */
+    renderer.setAnimationLoop(() => {
+      controls.update();
+      const w = Math.max(1, viewportWrap.clientWidth);
+      const h = Math.max(1, viewportWrap.clientHeight);
+      renderer.setViewport(0, 0, w, h);
+      renderer.clear();
+      if ($('view').value.endsWith('UV')) {
+        const s = Math.min(w, h);
+        renderer.setViewport((w - s) / 2, (h - s) / 2, s, s);
+        renderer.render(flatScene, quadCam);
+      } else {
+        renderer.render(scene, camera);
+      }
+    });
+
+    loadDefault();
+  </script>
+</body>
+
+</html>
