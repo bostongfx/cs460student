@@ -259,6 +259,33 @@
       border-color: transparent;
     }
 
+    input[type="range"].slider-sm {
+      width: 92px;
+      padding: 0;
+    }
+
+    .swatches-row {
+      display: flex;
+      gap: 4px;
+      margin: 0;
+      padding: 0;
+      flex-wrap: nowrap;
+    }
+
+    .swatches-row button {
+      width: 16px;
+      height: 16px;
+      min-width: 16px;
+      padding: 0;
+      border-radius: 3px;
+      border: 1px solid var(--border-strong);
+    }
+
+    .swatches-row button.active {
+      outline: 1px solid var(--accent);
+      outline-offset: 1px;
+    }
+
     .menu-sep {
       height: 1px;
       margin: 3px 2px;
@@ -871,6 +898,16 @@
       </div>
 
       <div class="tb-group">
+        <span class="tb-label">Light</span>
+        <input id="lightAngle" type="range" min="0" max="360" step="1" value="38"
+          title="Rotate the key light around the model" class="slider-sm">
+        <button id="lightAuto" title="Slowly orbit the light around the model">Auto</button>
+        <span class="tb-label">BG</span>
+        <div id="bgSwatches" class="swatches swatches-row"></div>
+        <input id="bgColor" type="color" value="#16181d" title="Viewport background colour">
+      </div>
+
+      <div class="tb-group">
         <button id="undoBtn" title="Undo (Ctrl+Z)" disabled>&#8630; Undo</button>
         <button id="redoBtn" title="Redo (Ctrl+Shift+Z / Ctrl+Y)" disabled>Redo &#8631;</button>
       </div>
@@ -976,19 +1013,51 @@
           </div>
           <div id="fillPropsWrap" style="display: none; gap: 8px;">
             <div class="ctrl-row">
-              <label for="fillColor">Fill Color</label>
+              <label for="fillGenerator">Generator</label>
+              <select id="fillGenerator"></select>
+            </div>
+            <div class="ctrl-row">
+              <label for="fillColor">Color A</label>
               <input id="fillColor" type="color" value="#c8ccd2">
               <span id="fillHex" class="ctrl-val">#c8ccd2</span>
             </div>
+            <div class="ctrl-row" id="fillColorBRow">
+              <label for="fillColorB">Color B</label>
+              <input id="fillColorB" type="color" value="#000000">
+              <span id="fillHexB" class="ctrl-val">#000000</span>
+            </div>
             <div class="ctrl-row">
-              <label for="fillRough">Roughness</label>
+              <label for="fillRough">Roughness A</label>
               <input id="fillRough" type="range" min="0" max="1" step="0.01" value="0.50">
               <span id="fillRoughVal" class="ctrl-val">0.50</span>
             </div>
+            <div class="ctrl-row" id="fillRoughBRow">
+              <label for="fillRoughB">Roughness B</label>
+              <input id="fillRoughB" type="range" min="0" max="1" step="0.01" value="0.50">
+              <span id="fillRoughBVal" class="ctrl-val">0.50</span>
+            </div>
             <div class="ctrl-row">
-              <label for="fillMetal">Metalness</label>
+              <label for="fillMetal">Metalness A</label>
               <input id="fillMetal" type="range" min="0" max="1" step="0.01" value="0.00">
               <span id="fillMetalVal" class="ctrl-val">0.00</span>
+            </div>
+            <div class="ctrl-row" id="fillMetalBRow">
+              <label for="fillMetalB">Metalness B</label>
+              <input id="fillMetalB" type="range" min="0" max="1" step="0.01" value="0.00">
+              <span id="fillMetalBVal" class="ctrl-val">0.00</span>
+            </div>
+            <div class="ctrl-row" id="fillScaleRow">
+              <label for="fillScale">Scale</label>
+              <input id="fillScale" type="range" min="1" max="64" step="1" value="8">
+              <span id="fillScaleVal" class="ctrl-val">8</span>
+            </div>
+            <div class="ctrl-row" id="fillContrastRow">
+              <label for="fillContrast">Contrast</label>
+              <input id="fillContrast" type="range" min="0" max="4" step="0.05" value="1">
+              <span id="fillContrastVal" class="ctrl-val">1.00</span>
+            </div>
+            <div class="ctrl-row" id="fillSeedRow">
+              <button id="fillRandomize" title="Re-roll the pattern">Randomize</button>
             </div>
           </div>
           <div id="paintActionsWrap" class="btn-row">
@@ -1099,7 +1168,10 @@
     // Numbers and colours that more than one part of the app has to agree on. A value used
     // in exactly one place stays where it is used; these are the ones that were repeated.
     const CONFIG = {
-      bgColor: 0x16181d,        // viewport / clear colour
+      bgColor: 0x16181d,        // default viewport / clear colour
+      // Plain backgrounds, dark to light. The viewport clear and the model viewer both use
+      // this, so what you see while painting is what you get.
+      bgPresets: ['#16181d', '#2a2d33', '#3d4149', '#6b7280', '#a8aeb8', '#d8dade', '#f2f3f5', '#ffffff'],
       baseColor: '#c8ccd2',     // the default fill colour and the empty-layer base coat
       defaultRoughness: 0.5,    // roughness of a new fill layer, and of an empty paint layer
       defaultMetalness: 0.0,
@@ -1143,9 +1215,55 @@
     const scene = new THREE.Scene();
     scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
+    // The key light orbits the model at a fixed height. Its distance only has to stay
+    // outside the model, since a directional light has no falloff.
+    const KEY_LIGHT_DIST = 6.2;
+    const KEY_LIGHT_HEIGHT = 4.2;
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-    sun.position.set(3, 5, 4);
     scene.add(sun);
+
+    // The live viewport background. Every "clear back to the background" call uses bgColor,
+    // so changing it here changes the viewport, the UV views and the model viewer together.
+    // It is remembered with the dock layout: a background you picked is part of how you set
+    // the app up, not part of the model.
+    const LOOK_KEY = 'littlepainter.look';
+    const loadLook = () => {
+      try { return JSON.parse(localStorage.getItem(LOOK_KEY) || '{}'); } catch { return {}; }
+    };
+    const saveLook = patch => {
+      try { localStorage.setItem(LOOK_KEY, JSON.stringify({ ...loadLook(), ...patch })); } catch { }
+    };
+
+    const bgColor = new THREE.Color(CONFIG.bgColor);
+    function setBgColor(value, remember = true) {
+      bgColor.set(value);
+      renderer.setClearColor(bgColor, 1);
+      viewportWrap.style.background = `#${bgColor.getHexString()}`;
+      const picker = $('bgColor');
+      if (picker) picker.value = `#${bgColor.getHexString()}`;
+      for (const b of $('bgSwatches').children) {
+        b.classList.toggle('active', b.dataset.color.toLowerCase() === `#${bgColor.getHexString()}`);
+      }
+      if (remember) saveLook({ bg: `#${bgColor.getHexString()}` });
+    }
+
+    const lighting = { angle: 38, auto: false, speed: 12 }; // speed in degrees per second
+
+    function applyLightAngle(deg) {
+      lighting.angle = ((deg % 360) + 360) % 360;
+      const rad = THREE.MathUtils.degToRad(lighting.angle);
+      sun.position.set(
+        Math.sin(rad) * KEY_LIGHT_DIST,
+        KEY_LIGHT_HEIGHT,
+        Math.cos(rad) * KEY_LIGHT_DIST
+      );
+      sun.updateMatrixWorld();
+      // The slider is the record; storing the angle here as well raced with the restore on
+      // start-up, which put the old angle back over the saved one.
+      const slider = $('lightAngle');
+      if (slider && +slider.value !== Math.round(lighting.angle)) slider.value = Math.round(lighting.angle);
+    }
+    applyLightAngle(lighting.angle);
 
     const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100);
     camera.position.set(0, 0.8, 3.2);
@@ -1206,7 +1324,7 @@
       renderer.setClearColor(new THREE.Color(r, g, b), a);
       renderer.clear();
       renderer.setRenderTarget(prev);
-      renderer.setClearColor(0x16181d, 1);
+      renderer.setClearColor(bgColor, 1);
     }
 
     function clearRTLinear(rt, color, a = 1) {
@@ -1215,7 +1333,7 @@
       renderer.setClearColor(color, a);
       renderer.clear();
       renderer.setRenderTarget(prev);
-      renderer.setClearColor(0x16181d, 1);
+      renderer.setClearColor(bgColor, 1);
     }
 
     /* ---------- Fullscreen Quad GPU Pipeline ---------- */
@@ -1380,6 +1498,7 @@
       uniforms: {
         uBase: { value: null },
         uTop: { value: null },
+        uTopPbr: { value: null },
         uMask: { value: null },
         uHasMask: { value: 0 },
         uMaskInvert: { value: 0 },
@@ -1394,6 +1513,7 @@
       fragmentShader: `
         uniform sampler2D uBase;
         uniform sampler2D uTop;
+        uniform sampler2D uTopPbr;
         uniform sampler2D uMask;
         uniform int uHasMask;
         uniform int uMaskInvert;
@@ -1423,9 +1543,14 @@
 
         void main() {
           vec4 base = texture2D(uBase, vUv);
+          // A layer that carries its own textures (a paint layer, or a generator baked into
+          // fillGenRT) supplies colour and roughness/metalness separately: the colour from
+          // uTop, the material from uTopPbr. Reading both from uTop put the layer's colour
+          // into the material channels, so the roughness and metalness sliders looked like
+          // they were recolouring the layer.
           vec4 top = (uIsFill == 1)
             ? ((uMode == 0) ? vec4(uFillColor, 1.0) : vec4(0.0, uFillRM.x, uFillRM.y, 1.0))
-            : texture2D(uTop, vUv);
+            : ((uMode == 0) ? texture2D(uTop, vUv) : texture2D(uTopPbr, vUv));
 
           float maskVal = 1.0;
           if (uHasMask == 1) {
@@ -1451,6 +1576,125 @@
               : vec2(0.5, 0.0);
             gl_FragColor = vec4(0.0, outGB.x, outGB.y, ar);
           }
+        }`
+    });
+
+    // Fill-layer generators: the pattern a fill layer paints instead of one flat colour.
+    // Every generator writes two values: the colour (rgb) and a roughness/metalness pair
+    // (gb), so a single fill can be "dirty metal" rather than one value per channel. The
+    // two colours are mixed by the pattern's own amount, which is why a generator needs no
+    // second fill layer on top of a colour.
+    const generatorMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uGen: { value: 0 },
+        uColorA: { value: new THREE.Color(0xffffff) },
+        uColorB: { value: new THREE.Color(0x000000) },
+        uRoughA: { value: 0.5 },
+        uMetalA: { value: 0.0 },
+        uRoughB: { value: 0.5 },
+        uMetalB: { value: 0.0 },
+        uScale: { value: 8.0 },
+        uContrast: { value: 1.0 },
+        uSeed: { value: new THREE.Vector2(0, 0) },
+        // UVs remapped into each island's own box, so the gradients run across every island
+        // instead of once across the whole map.
+        uIslandMap: { value: null },
+        uIslandCover: { value: null },
+        uUseIslands: { value: 0 }
+      },
+      vertexShader: quadVert,
+      fragmentShader: `
+        uniform int uGen;
+        uniform vec3 uColorA;
+        uniform vec3 uColorB;
+        uniform float uRoughA;
+        uniform float uMetalA;
+        uniform float uRoughB;
+        uniform float uMetalB;
+        uniform float uScale;
+        uniform float uContrast;
+        uniform vec2 uSeed;
+        uniform sampler2D uIslandMap;
+        uniform sampler2D uIslandCover;
+        uniform int uUseIslands;
+        varying vec2 vUv;
+
+        // Cheap value noise. Good enough for grunge and fabric, and it has no texture to load.
+        float hash(vec2 p) {
+          return fract(sin(dot(p + uSeed, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+        float noise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+                     mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+        }
+        float fbm(vec2 p) {
+          float v = 0.0, a = 0.5;
+          for (int i = 0; i < 5; i++) {
+            v += a * noise(p);
+            p *= 2.03;
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        void main() {
+          vec2 uv = vUv * uScale;
+          vec4 islandTex = (uUseIslands == 1) ? texture2D(uIslandMap, vUv) : vec4(vUv, 0.0, 1.0);
+          vec2 ivUv = islandTex.rg;
+          // Nothing drawn under this texel: leave colour A flat rather than grading empty space.
+          if (uUseIslands == 1) {
+            float cover = texture2D(uIslandCover, vUv).r;
+            if (cover < 0.5) ivUv = vec2(0.0, 0.0);
+          }
+          float m = 0.0;   // 0 = colour A, 1 = colour B
+          // Scale multiplies the UVs, so a 1-cell pattern at scale 1 has one cell across the
+          // whole map. Checker and stripes use the cell index directly for the same reason.
+          if (uGen == 0) {
+            m = 0.0;                                       // flat colour
+          } else if (uGen == 1) {
+            m = noise(uv);                                 // fine noise
+          } else if (uGen == 2) {
+            m = fbm(uv * 0.5);                             // grunge / clouds
+          } else if (uGen == 3) {
+            m = mod(floor(uv.x) + floor(uv.y), 2.0);       // checker
+          } else if (uGen == 4) {
+            m = fract(uv.x);                               // stripes
+          } else if (uGen == 5) {
+            m = fract(uv.x + uv.y);                        // diagonal stripes
+          } else if (uGen == 6) {
+            m = ivUv.y;                                    // vertical gradient
+          } else if (uGen == 7) {
+            m = length(ivUv - 0.5) * 2.0;                  // radial gradient
+          } else if (uGen == 8) {
+            // Fabric: a woven thread pattern, from two offset sine waves.
+            float wx = sin(uv.x * 6.28318) * 0.5 + 0.5;
+            float wy = sin(uv.y * 6.28318) * 0.5 + 0.5;
+            m = mix(wx, wy, step(0.5, fract((floor(uv.x) + floor(uv.y)) * 0.5)));
+          } else if (uGen == 9) {
+            // Bricks: mortar lines around rectangular cells.
+            vec2 b = vec2(uv.x, uv.y * 2.0);
+            b.x += 0.5 * mod(floor(b.y), 2.0);
+            vec2 f = fract(b);
+            float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
+            m = 1.0 - smoothstep(0.02, 0.06, edge);
+          }
+          m = clamp((m - 0.5) * uContrast + 0.5, 0.0, 1.0);
+          float rgh = mix(uRoughA, uRoughB, m);
+          float mtl = mix(uMetalA, uMetalB, m);
+          // A four-argument vec4() with anything but literals in it is miscompiled by the
+          // ANGLE/D3D backend this runs on ("constructor: too many arguments", pointing at
+          // the last line), so the result is built from a two-argument constructor and then
+          // written channel by channel. Two arguments always compile.
+          // The colour has to be the value mixed by m, not uniform A: with uColorA in the
+          // constructor every generator came out as a flat colour and only roughness and
+          // metalness varied.
+          vec3 rgb = mix(uColorA, uColorB, m);
+          vec4 outColor = vec4(rgb, rgh);
+          outColor.b = mtl;
+          gl_FragColor = outColor;
         }`
     });
 
@@ -1506,6 +1750,15 @@
     let scratchColorRT = null, scratchPbrRT = null;
     let strokeBaseColorRT = null, strokeBasePbrRT = null;
     let strokeMaskRT = null, scratchMaskRT = null;
+    // UVs remapped into each island's own box, so a gradient runs across one island rather
+    // than once across the whole map. Alpha is 0 where nothing was drawn.
+    let uvRT = null;
+    // 1 where the model's UVs cover a texel, 0 elsewhere. Kept apart from uvRT because a
+    // float render target's RGBA clear never reaches 0, so its alpha cannot mark coverage.
+    let uvCoverRT = null;
+    // A fill layer that generates a pattern is baked into this one target on demand, and the
+    // compositor then treats it exactly like a paint layer's texture.
+    let fillGenRT = null;
     const groupPool = []; // per-depth [colorRT, pbrRT]
     const THUMB = CONFIG.thumbSize;
     const thumbRT = makePaintRT(THUMB);
@@ -1541,6 +1794,10 @@
       strokeBaseColorRT = makePaintRT(n);
       strokeBasePbrRT = makePaintRT(n);
       strokeMaskRT = makePaintRT(n);
+      if (!fillGenRT || fillGenRT.width !== n) {
+        fillGenRT?.dispose();
+        fillGenRT = makePaintRT(n);
+      }
       scratchMaskRT = makePaintRT(n);
 
       while (groupPool.length) {
@@ -1602,6 +1859,21 @@
       };
     }
 
+    // A fill layer is either one flat colour (generator 0) or a procedural pattern that mixes
+    // two colours and two roughness/metalness pairs.
+    const GENERATORS = [
+      { id: 0, label: 'Flat colour' },
+      { id: 1, label: 'Noise' },
+      { id: 2, label: 'Grunge' },
+      { id: 3, label: 'Checker' },
+      { id: 4, label: 'Stripes' },
+      { id: 5, label: 'Diagonal stripes' },
+      { id: 6, label: 'Gradient (V)' },
+      { id: 7, label: 'Gradient (radial)' },
+      { id: 8, label: 'Fabric weave' },
+      { id: 9, label: 'Bricks' }
+    ];
+
     function createFillLayer(name, color = CONFIG.baseColor, roughness = CONFIG.defaultRoughness, metalness = CONFIG.defaultMetalness) {
       return {
         id: nextLayerId++,
@@ -1614,7 +1886,16 @@
         mask: null,
         color,
         roughness,
-        metalness
+        metalness,
+        // Generator settings. B defaults to the opposite end of the same ramp, so a new
+        // pattern layer looks like a pattern the moment it is switched on.
+        generator: 0,
+        colorB: '#000000',
+        roughnessB: Math.max(0, Math.min(1, 1 - roughness)),
+        metalnessB: Math.max(0, Math.min(1, 1 - metalness)),
+        scale: 8,
+        contrast: 1,
+        seed: [0, 0]
       };
     }
 
@@ -1725,11 +2006,12 @@
     // One composite pass: copy the target into a scratch buffer (the shader cannot read and
     // write the same texture) and blend one source on top of it. The colour pass and the
     // PBR pass differ only in these values, so they share this setup.
-    function compositePass({ target, scratch, srcTex, mask, isFill, mode, blend, opacity, fillColor, fillRM }) {
+    function compositePass({ target, scratch, srcTex, srcPbrTex, mask, isFill, mode, blend, opacity, fillColor, fillRM }) {
       blitMat.uniforms.uMap.value = target.texture;
       runQuad(blitMat, scratch);
       compositeMat.uniforms.uBase.value = scratch.texture;
       compositeMat.uniforms.uTop.value = srcTex;
+      compositeMat.uniforms.uTopPbr.value = srcPbrTex ?? srcTex;
       compositeMat.uniforms.uMask.value = mask ? mask.tex : white1x1Tex;
       compositeMat.uniforms.uHasMask.value = mask ? 1 : 0;
       compositeMat.uniforms.uMaskInvert.value = mask && mask.inverted ? 1 : 0;
@@ -1760,6 +2042,24 @@
       });
     }
 
+    function renderGenerator(node) {
+      generatorMat.uniforms.uGen.value = node.generator;
+      generatorMat.uniforms.uColorA.value.set(node.color);
+      generatorMat.uniforms.uColorB.value.set(node.colorB ?? '#000000');
+      generatorMat.uniforms.uRoughA.value = node.roughness;
+      generatorMat.uniforms.uMetalA.value = node.metalness;
+      generatorMat.uniforms.uRoughB.value = node.roughnessB ?? 0.5;
+      generatorMat.uniforms.uMetalB.value = node.metalnessB ?? 0.0;
+      generatorMat.uniforms.uScale.value = Math.max(1, node.scale ?? 8);
+      generatorMat.uniforms.uContrast.value = Math.max(0, node.contrast ?? 1);
+      const seed = node.seed || [0, 0];
+      generatorMat.uniforms.uSeed.value.set(seed[0], seed[1]);
+      generatorMat.uniforms.uIslandMap.value = uvRT ? uvRT.texture : null;
+      generatorMat.uniforms.uIslandCover.value = uvCoverRT ? uvCoverRT.texture : null;
+      generatorMat.uniforms.uUseIslands.value = uvRT ? 1 : 0;
+      runQuad(generatorMat, fillGenRT);
+    }
+
     function compositeList(list, targetColor, targetPbr, depth = 0) {
       for (const node of list) {
         if (!node.visible || node.opacity <= 0) continue;
@@ -1771,12 +2071,27 @@
             null, 0.5, 0.0, node.mask
           );
         } else if (node.type === 'fill') {
-          blendIntoPair(
-            targetColor, targetPbr,
-            null, null,
-            true, node.blendMode, node.opacity,
-            node.color, node.roughness, node.metalness, node.mask
-          );
+          if (node.generator) {
+            // The pattern is drawn once into fillGenRT, then composited like a paint layer's
+            // own textures: same mask, same blend mode, same opacity.
+            // A generator writes colour and material into the same texture (rgb = colour,
+            // g/b = roughness/metalness), which is exactly the layout the paint path uses
+            // for its colour and PBR textures, so it is split into two targets here.
+            renderGenerator(node);
+            blendIntoPair(
+              targetColor, targetPbr,
+              fillGenRT.texture, fillGenRT.texture,
+              false, node.blendMode, node.opacity,
+              null, 0.5, 0.0, node.mask
+            );
+          } else {
+            blendIntoPair(
+              targetColor, targetPbr,
+              null, null,
+              true, node.blendMode, node.opacity,
+              node.color, node.roughness, node.metalness, node.mask
+            );
+          }
         } else if (node.type === 'group') {
           if (!node.children.length) continue;
           const needsGroupRT = node.blendMode !== 'passthrough' || node.opacity < 0.999 || !!(node.mask && node.mask.enabled);
@@ -1804,7 +2119,7 @@
       clearRT(compPbrRT, 0, 0.5, 0, 1);
       compositeList(layers, compColorRT, compPbrRT, 0);
       renderer.setRenderTarget(prev);
-      renderer.setClearColor(0x16181d, 1);
+      renderer.setClearColor(bgColor, 1);
     }
 
     // Render-target pixels -> a data URL for an <img>. flipY = true turns the readback's
@@ -1834,14 +2149,16 @@
       return rtPixelsToDataUrl(thumbPixels, THUMB, true);
     }
 
+    // node.colorRT is whatever texture the row should preview: a paint layer's own colour,
+    // or a generated fill's pattern (which is why the type check is on colorRT, not type).
     function updatePaintThumbnail(node) {
-      if (!node || node.type !== 'paint') return;
+      if (!node || !node.colorRT) return;
       const prev = renderer.getRenderTarget();
       thumbMat.uniforms.uMap.value = node.colorRT.texture;
       runQuad(thumbMat, thumbRT);
       renderer.readRenderTargetPixels(thumbRT, 0, 0, THUMB, THUMB, thumbPixels);
       renderer.setRenderTarget(prev);
-      renderer.setClearColor(0x16181d, 1);
+      renderer.setClearColor(bgColor, 1);
 
       node.thumbUrl = pixelsToThumbUrl();
 
@@ -1860,7 +2177,7 @@
       runQuad(maskThumbMat, thumbRT);
       renderer.readRenderTargetPixels(thumbRT, 0, 0, THUMB, THUMB, thumbPixels);
       renderer.setRenderTarget(prev);
-      renderer.setClearColor(0x16181d, 1);
+      renderer.setClearColor(bgColor, 1);
 
       node.mask.thumbUrl = pixelsToThumbUrl();
 
@@ -1885,6 +2202,7 @@
 
     function setModel(root) {
       if (modelRoot) scene.remove(modelRoot);
+      root.traverse(o => { if (o.isMesh) computeIslandsFor(o); });
       const box = new THREE.Box3().setFromObject(root);
       const size = box.getSize(new THREE.Vector3());
       const center = box.getCenter(new THREE.Vector3());
@@ -1991,6 +2309,39 @@
           gl_FragColor = (uMode == 0) ? vec4(vP, 1.0) : vec4(normalize(vN), 1.0);
         }`
     });
+    // The island pass needs a UV box, and a shader that reads anything beyond the attributes
+    // the app's own geometry carries makes this driver bind stale buffers -- which turned the
+    // whole bake into one screen-filling quad. So it has its own material, its own draw, and
+    // no custom attributes: only the standard position/normal/uv plus one uniform.
+    // The box has to arrive per triangle: a per-vertex attribute carrying each vertex's own
+    // island box. A uniform cannot work here, because one draw covers every island -- a
+    // uniform box remaps every triangle by one island's rectangle and smears the whole mesh
+    // across the texture. (And a fragment shader's attribute mentions are all linked to the
+    // same vertex attribute, so the box cannot be read in the fragment stage either.)
+    const islandMat = new THREE.ShaderMaterial({
+      side: THREE.DoubleSide,
+      uniforms: {},
+      vertexShader: `
+        attribute vec4 aIslandBox;
+        varying vec2 vUv;
+        varying vec4 vIslandBox;
+        void main() {
+          vUv = uv;
+          vIslandBox = aIslandBox;
+          gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+        }`,
+      fragmentShader: `
+        varying vec2 vUv;
+        varying vec4 vIslandBox;
+        void main() {
+          // xy = island minimum, zw = island size. A mesh with no islands carries 0,0 / 1,1,
+          // which writes the plain UV back unchanged.
+          vec2 islandUv = clamp((vUv - vIslandBox.xy) / max(vIslandBox.zw, vec2(1e-5)), 0.0, 1.0);
+          // Alpha carries "a surface is here".
+          gl_FragColor = vec4(islandUv.x, islandUv.y, 0.0, 1.0);
+        }`
+    });
+
     const bakeScene = new THREE.Scene();
     let bakeMeshes = [];
 
@@ -2023,14 +2374,134 @@
       return true;
     }
 
+    // Split a geometry's triangles into UV islands by shared vertex indices: two triangles
+    // belong together when they share an index, which is exactly how a UV unwrap separates
+    // parts. Returns null when there is nothing to gain (no UVs, or a single island).
+    function splitUVIslands(geo) {
+      const index = geo.index;
+      if (!geo.attributes.uv || !index) return null;
+      const triCount = Math.floor(index.count / 3);
+      if (triCount < 1) return null;
+
+      const parent = new Int32Array(triCount);
+      for (let i = 0; i < triCount; i++) parent[i] = i;
+      const find = a => { while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
+      const union = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent[rb] = ra; };
+
+      const owner = new Map();
+      for (let t = 0; t < triCount; t++) {
+        for (let k = 0; k < 3; k++) {
+          const v = index.getX(t * 3 + k);
+          const prev = owner.get(v);
+          if (prev === undefined) owner.set(v, t);
+          else union(prev, t);
+        }
+      }
+
+      const bounds = new Map();
+      const uv = geo.attributes.uv;
+      for (let t = 0; t < triCount; t++) {
+        const r = find(t);
+        let b = bounds.get(r);
+        if (!b) { b = [Infinity, Infinity, -Infinity, -Infinity]; bounds.set(r, b); }
+        for (let k = 0; k < 3; k++) {
+          const vi = index.getX(t * 3 + k);
+          const u = uv.getX(vi), v = uv.getY(vi);
+          if (u < b[0]) b[0] = u;
+          if (v < b[1]) b[1] = v;
+          if (u > b[2]) b[2] = u;
+          if (v > b[3]) b[3] = v;
+        }
+      }
+      if (bounds.size < 2) return null;
+      const islands = [...bounds.values()].map(b => ({ bounds: b }));
+      const byRoot = new Map([...bounds.keys()].map((r, i) => [r, islands[i]]));
+      for (let t = 0; t < triCount; t++) {
+        const is = byRoot.get(find(t));
+        if (!is.tris) is.tris = [];
+        is.tris.push(t);
+      }
+      return islands;
+    }
+
+    function computeIslandsFor(mesh) {
+      if (!mesh?.geometry) return null;
+      if (mesh.userData.uvIslands === undefined) mesh.userData.uvIslands = splitUVIslands(mesh.geometry);
+      return mesh.userData.uvIslands;
+    }
+
+    // The island pass: the whole mesh, drawn once per island, each time with that island's
+    // box as the uniform. Triangles outside the box land outside 0..1 and clamp, so drawing
+    // the full mesh every time still fills the texture correctly.
+    function renderIslandPass(m, islands) {
+      const geo = m.userData.src.geometry;
+      const index = geo.index;
+      const count = geo.attributes.position.count;
+      const box = new Float32Array(count * 4);
+      islands.forEach((island, k) => {
+        const b = island.bounds;
+        for (const t of island.tris) {
+          for (let j = 0; j < 3; j++) {
+            const v = index.getX(t * 3 + j);
+            box[v * 4] = b[0]; box[v * 4 + 1] = b[1];
+            box[v * 4 + 2] = b[2] - b[0]; box[v * 4 + 3] = b[3] - b[1];
+          }
+        }
+      });
+      const clone = new THREE.Mesh(geo.clone(), islandMat);
+      clone.geometry.setAttribute('aIslandBox', new THREE.BufferAttribute(box, 4));
+      clone.matrixWorld.copy(m.matrixWorld);
+      clone.matrixAutoUpdate = false;
+      clone.matrixWorldAutoUpdate = false;
+      clone.frustumCulled = false;
+      bakeScene.add(clone);
+      renderer.render(clone, bakeCam);
+      bakeScene.remove(clone);
+      clone.geometry.dispose();
+    }
+
+    // The pass that records coverage: the mesh drawn with its own UVs into an RGBA target,
+    // so every texel it touches is stamped white and the rest stays at the cleared black.
+    const coverMat = new THREE.ShaderMaterial({
+      side: THREE.DoubleSide,
+      uniforms: {},
+      vertexShader: `
+        void main() { gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0); }`,
+      fragmentShader: `
+        void main() { gl_FragColor = vec4(1.0, 1.0, 1.0, 1.0); }`
+    });
+
+    // A mesh that is one island (or has no UVs): its UV is already 0..1, so the identity box
+    // is written for every vertex and the pass leaves the texture unchanged.
+    function renderPlainIslandPass(m) {
+      const geo = m.userData.src.geometry;
+      const count = geo.attributes.position.count;
+      const box = new Float32Array(count * 4);
+      for (let v = 0; v < count; v++) { box[v * 4 + 2] = 1; box[v * 4 + 3] = 1; }
+      const clone = new THREE.Mesh(geo.clone(), islandMat);
+      clone.geometry.setAttribute('aIslandBox', new THREE.BufferAttribute(box, 4));
+      clone.matrixWorld.copy(m.matrixWorld);
+      clone.matrixAutoUpdate = false;
+      clone.matrixWorldAutoUpdate = false;
+      clone.frustumCulled = false;
+      bakeScene.add(clone);
+      renderer.render(clone, bakeCam);
+      bakeScene.remove(clone);
+      clone.geometry.dispose();
+    }
+
     function bake() {
       const n = +$('res').value;
       const t0 = performance.now();
       bakeReady = false;
       posRT?.dispose();
       norRT?.dispose();
+      uvRT?.dispose();
+      uvCoverRT?.dispose();
       posRT = makeFloatRT(n);
       norRT = makeFloatRT(n);
+      uvRT = makeFloatRT(n);
+      uvCoverRT = makePaintRT(n);
 
       if (texRes !== n) {
         resizeLayerRTs(layers, n);
@@ -2048,6 +2519,7 @@
       bakeScene.matrixWorldAutoUpdate = false;
       bakeMeshes = active.map(src => {
         const m = new THREE.Mesh(src.geometry, bakeMat);
+        m.userData.src = src;
         m.frustumCulled = false;
         m.matrixAutoUpdate = false;
         m.matrixWorldAutoUpdate = false;
@@ -2074,18 +2546,36 @@
         renderer.clear();
         renderer.render(bakeScene, bakeCam);
       });
+      // Third pass: UVs remapped per island. A mesh that is a single island (or has no UVs)
+      // is drawn once with a 0..1 box, which writes the plain UV.
+      renderer.setRenderTarget(uvRT);
+      renderer.clear();
+      renderer.setRenderTarget(uvCoverRT);
+      renderer.setClearColor(0x000000, 1);
+      renderer.clear();
+      renderer.setClearColor(0x000000, 0);
+      bakeMeshes.forEach(m => { m.material = coverMat; });
+      renderer.render(bakeScene, bakeCam);
+      bakeMeshes.forEach(m => { m.material = bakeMat; });
+      // back to the island target -- the coverage draw above moved the binding
+      renderer.setRenderTarget(uvRT);
+      for (const m of bakeMeshes) {
+        const islands = m.userData.src ? m.userData.src.userData.uvIslands : null;
+        if (islands && islands.length > 1) renderIslandPass(m, islands);
+        else renderPlainIslandPass(m);
+      }
       renderer.setRenderTarget(prevRT);
       renderer.setViewport(prevViewport);
       renderer.setScissor(prevScissor);
       renderer.setScissorTest(prevScissorTest);
-      renderer.setClearColor(0x16181d, 1);
+      renderer.setClearColor(bgColor, 1);
       bakeReady = bakeCamOK;
 
       const box = new THREE.Box3();
       active.forEach(m => box.expandByObject(m));
       viewUniforms.uMin.value.copy(box.min);
       viewUniforms.uSize.value.copy(box.getSize(new THREE.Vector3()));
-      bakeInfo = `Baked ${n}x${n} (pos + normal)\n${(performance.now() - t0).toFixed(1)} ms, ` +
+      bakeInfo = `Baked ${n}x${n} (pos + normal + islands)\n${(performance.now() - t0).toFixed(1)} ms, ` +
         `${active.reduce((s, m) => s + m.geometry.attributes.position.count, 0)} verts, ${active.length} mesh(es)`;
       setStatus();
     }
@@ -2335,7 +2825,7 @@
       }
       clearRT(strokeMaskRT, 0, 0, 0, 1);
       renderer.setRenderTarget(prev);
-      renderer.setClearColor(0x16181d, 1);
+      renderer.setClearColor(bgColor, 1);
 
       stampStroke(hit.point, hit.point, getHitNormalWorld(hit));
       return true;
@@ -2391,7 +2881,7 @@
       }
 
       renderer.setRenderTarget(prev);
-      renderer.setClearColor(0x16181d, 1);
+      renderer.setClearColor(bgColor, 1);
 
       compositeAll();
     }
@@ -2567,12 +3057,24 @@
       $('groupHintWrap').style.display = (node.type === 'group') ? 'block' : 'none';
 
       if (node.type === 'fill') {
+        $('fillGenerator').value = String(node.generator ?? 0);
         $('fillColor').value = node.color;
         $('fillHex').textContent = node.color;
+        $('fillColorB').value = node.colorB ?? '#000000';
+        $('fillHexB').textContent = node.colorB ?? '#000000';
         $('fillRough').value = node.roughness;
         $('fillRoughVal').textContent = node.roughness.toFixed(2);
+        $('fillRoughB').value = node.roughnessB ?? 0.5;
+        $('fillRoughBVal').textContent = (node.roughnessB ?? 0.5).toFixed(2);
         $('fillMetal').value = node.metalness;
         $('fillMetalVal').textContent = node.metalness.toFixed(2);
+        $('fillMetalB').value = node.metalnessB ?? 0;
+        $('fillMetalBVal').textContent = (node.metalnessB ?? 0).toFixed(2);
+        $('fillScale').value = node.scale ?? 8;
+        $('fillScaleVal').textContent = String(node.scale ?? 8);
+        $('fillContrast').value = node.contrast ?? 1;
+        $('fillContrastVal').textContent = (node.contrast ?? 1).toFixed(2);
+        syncFillControlVisibility();
       }
 
       if (node.mask) {
@@ -2726,31 +3228,80 @@
       }
     });
 
-    $('fillColor').addEventListener('input', e => {
-      const info = findNodeInfo(selectedId);
-      if (!info || info.node.type !== 'fill') return;
-      info.node.color = e.target.value;
-      $('fillHex').textContent = e.target.value;
-      const sw = document.querySelector(`[data-fill-thumb="${info.node.id}"]`);
-      if (sw) sw.style.background = e.target.value;
-      compositeAll();
-    });
-    $('fillColor').addEventListener('change', () => historyCommit());
+    for (const g of GENERATORS) $('fillGenerator').add(new Option(g.label, String(g.id)));
 
-    $('fillRough').addEventListener('input', e => {
+    // One place where a fill-layer control writes its value, so every slider and colour
+    // picker behaves the same: live update while dragging, one undo step when it is let go.
+    function onFillControl(id, apply, readout) {
+      const el = $(id);
+      el.addEventListener('input', e => {
+        const info = findNodeInfo(selectedId);
+        if (!info || info.node.type !== 'fill') return;
+        apply(info.node, e.target);
+        readout?.(info.node);
+        compositeAll();
+        updateFillThumbnail(info.node);
+      });
+      el.addEventListener('change', () => historyCommit());
+    }
+
+    // A generated fill has no single colour, so its thumbnail is the pattern itself.
+    function updateFillThumbnail(node) {
+      if (!node.generator) {
+        const sw = document.querySelector(`[data-fill-thumb="${node.id}"]`);
+        if (sw) sw.style.background = node.color;
+        return;
+      }
+      renderGenerator(node);
+      updatePaintThumbnail({ id: node.id, colorRT: fillGenRT });
+    }
+
+    $('fillGenerator').addEventListener('change', e => {
       const info = findNodeInfo(selectedId);
       if (!info || info.node.type !== 'fill') return;
-      info.node.roughness = +e.target.value;
-      $('fillRoughVal').textContent = info.node.roughness.toFixed(2);
+      info.node.generator = +e.target.value;
+      $('fillGenerator').value = String(info.node.generator);
+      syncFillControlVisibility();
       compositeAll();
+      updateFillThumbnail(info.node);
+      historyCommit();
     });
 
-    $('fillMetal').addEventListener('input', e => {
+    function syncFillControlVisibility() {
+      const info = findNodeInfo(selectedId);
+      const gen = info?.node?.generator ?? 0;
+      // B and the pattern controls only mean something when a pattern is on.
+      const patterned = gen !== 0;
+      for (const id of ['fillColorBRow', 'fillRoughBRow', 'fillMetalBRow']) {
+        $(id).style.display = patterned ? 'grid' : 'none';
+      }
+      // Gradients ignore Scale; the noise-like ones ignore nothing.
+      const usesScale = patterned && ![6, 7].includes(gen);
+      const usesContrast = patterned;
+      $('fillScaleRow').style.display = usesScale ? 'grid' : 'none';
+      $('fillContrastRow').style.display = usesContrast ? 'grid' : 'none';
+      $('fillSeedRow').style.display = [1, 2, 8].includes(gen) ? 'flex' : 'none';
+    }
+
+    onFillControl('fillColor', (n, el) => { n.color = el.value; $('fillHex').textContent = el.value; },
+      n => { const sw = document.querySelector(`[data-fill-thumb="${n.id}"]`); if (sw && !n.generator) sw.style.background = n.color; });
+    onFillControl('fillColorB', (n, el) => { n.colorB = el.value; $('fillHexB').textContent = el.value; });
+    onFillControl('fillRough', (n, el) => { n.roughness = +el.value; $('fillRoughVal').textContent = n.roughness.toFixed(2); });
+    onFillControl('fillRoughB', (n, el) => { n.roughnessB = +el.value; $('fillRoughBVal').textContent = n.roughnessB.toFixed(2); });
+    onFillControl('fillMetal', (n, el) => { n.metalness = +el.value; $('fillMetalVal').textContent = n.metalness.toFixed(2); });
+    onFillControl('fillMetalB', (n, el) => { n.metalnessB = +el.value; $('fillMetalBVal').textContent = n.metalnessB.toFixed(2); });
+    onFillControl('fillScale', (n, el) => { n.scale = +el.value; $('fillScaleVal').textContent = String(n.scale); });
+    onFillControl('fillContrast', (n, el) => { n.contrast = +el.value; $('fillContrastVal').textContent = n.contrast.toFixed(2); });
+
+    $('fillRandomize').addEventListener('click', () => {
       const info = findNodeInfo(selectedId);
       if (!info || info.node.type !== 'fill') return;
-      info.node.metalness = +e.target.value;
-      $('fillMetalVal').textContent = info.node.metalness.toFixed(2);
+      // The seed shifts the noise; patterns without noise get a new scale instead.
+      info.node.seed = [Math.random() * 100, Math.random() * 100];
+      generatorMat.uniforms.uSeed.value.set(info.node.seed[0], info.node.seed[1]);
       compositeAll();
+      updateFillThumbnail(info.node);
+      historyCommit();
     });
 
     $('fillWithBrush').addEventListener('click', () => {
@@ -2800,7 +3351,7 @@
       blitMat.uniforms.uMap.value = srcMask.rt.texture;
       runQuad(blitMat, m.rt);
       renderer.setRenderTarget(prev);
-      renderer.setClearColor(0x16181d, 1);
+      renderer.setClearColor(bgColor, 1);
       return m;
     }
 
@@ -2818,10 +3369,17 @@
         blitMat.uniforms.uMap.value = src.pbrRT.texture;
         runQuad(blitMat, copy.pbrRT);
         renderer.setRenderTarget(prev);
-        renderer.setClearColor(0x16181d, 1);
+        renderer.setClearColor(bgColor, 1);
         updatePaintThumbnail(copy);
       } else if (src.type === 'fill') {
         copy = createFillLayer(src.name + ' Copy', src.color, src.roughness, src.metalness);
+        copy.generator = src.generator ?? 0;
+        copy.colorB = src.colorB ?? '#000000';
+        copy.roughnessB = src.roughnessB ?? 0.5;
+        copy.metalnessB = src.metalnessB ?? 0;
+        copy.scale = src.scale ?? 8;
+        copy.contrast = src.contrast ?? 1;
+        copy.seed = src.seed ? [...src.seed] : [0, 0];
         copy.visible = src.visible;
         copy.locked = src.locked;
         copy.opacity = src.opacity;
@@ -3051,8 +3609,19 @@
             if (node.thumbUrl) img.src = node.thumbUrl;
             thumb.appendChild(img);
           } else if (node.type === 'fill') {
-            thumb.dataset.fillThumb = node.id;
-            thumb.style.background = node.color;
+            if (node.generator) {
+              const img = document.createElement('img');
+              img.dataset.thumbId = node.id;
+              img.style.width = '100%';
+              img.style.height = '100%';
+              img.style.display = node.thumbUrl ? 'block' : 'none';
+              if (node.thumbUrl) img.src = node.thumbUrl;
+              thumb.appendChild(img);
+              if (!node.thumbUrl) queueMicrotask(() => updateFillThumbnail(node));
+            } else {
+              thumb.dataset.fillThumb = node.id;
+              thumb.style.background = node.color;
+            }
           } else {
             thumb.textContent = '📁';
             thumb.style.fontSize = '15px';
@@ -3241,6 +3810,13 @@
         o.color = n.color;
         o.roughness = n.roughness;
         o.metalness = n.metalness;
+        o.generator = n.generator ?? 0;
+        o.colorB = n.colorB ?? '#000000';
+        o.roughnessB = n.roughnessB ?? 0.5;
+        o.metalnessB = n.metalnessB ?? 0;
+        o.scale = n.scale ?? 8;
+        o.contrast = n.contrast ?? 1;
+        o.seed = n.seed ? [...n.seed] : [0, 0];
       }
       if (n.type === 'group') o.expanded = n.expanded;
       return o;
@@ -3399,6 +3975,13 @@
           node.color = s.color;
           node.roughness = s.roughness;
           node.metalness = s.metalness;
+          node.generator = s.generator ?? 0;
+          node.colorB = s.colorB ?? '#000000';
+          node.roughnessB = s.roughnessB ?? 0.5;
+          node.metalnessB = s.metalnessB ?? 0;
+          node.scale = s.scale ?? 8;
+          node.contrast = s.contrast ?? 1;
+          node.seed = s.seed ? [...s.seed] : [0, 0];
         }
         if (s.type === 'group') {
           node.expanded = s.expanded;
@@ -3746,6 +4329,13 @@
             node.color = o.color;
             node.roughness = o.roughness;
             node.metalness = o.metalness;
+            node.generator = o.generator ?? 0;
+            node.colorB = o.colorB ?? '#000000';
+            node.roughnessB = o.roughnessB ?? 0.5;
+            node.metalnessB = o.metalnessB ?? 0;
+            node.scale = o.scale ?? 8;
+            node.contrast = o.contrast ?? 1;
+            node.seed = o.seed ? [...o.seed] : [0, 0];
           }
           if (o.type === 'group') {
             node.expanded = o.expanded;
@@ -3972,6 +4562,47 @@
       if (kind === 'all') exportAllTextures();
       else exportTexture(kind);
     });
+
+    /* ---------- Lighting & Background ---------- */
+    // The light orbits on a timer; the angle is applied to the sun every frame it runs.
+    let lightAutoTimer = null;
+    function setLightAuto(on) {
+      lighting.auto = on;
+      $('lightAuto').classList.toggle('active', on);
+      clearInterval(lightAutoTimer);
+      lightAutoTimer = null;
+      if (!on) return;
+      const stepMs = 50;
+      lightAutoTimer = setInterval(() => {
+        applyLightAngle(lighting.angle + lighting.speed * (stepMs / 1000));
+      }, stepMs);
+    }
+
+    $('lightAngle').addEventListener('input', e => {
+      setLightAuto(false);          // taking the slider back is a clear "I'll drive"
+      applyLightAngle(+e.target.value);
+      saveLook({ lightAngle: Math.round(lighting.angle) });
+    });
+    $('lightAuto').addEventListener('click', () => setLightAuto(!lighting.auto));
+
+    for (const color of CONFIG.bgPresets) {
+      const b = document.createElement('button');
+      b.dataset.color = color;
+      b.style.background = color;
+      b.title = `Background ${color}`;
+      b.addEventListener('click', () => setBgColor(color));
+      $('bgSwatches').appendChild(b);
+    }
+    $('bgColor').addEventListener('input', e => setBgColor(e.target.value));
+
+    {
+      const look = loadLook();
+      setBgColor(look.bg || CONFIG.bgColor, false);
+      if (typeof look.lightAngle === 'number') {
+        applyLightAngle(look.lightAngle);
+        $('lightAngle').value = Math.round(lighting.angle);
+      }
+    }
 
     /* ---------- Collapsible Docks ---------- */
     // Collapsing gives the viewport the panel's width; the rail keeps the toggle reachable.
