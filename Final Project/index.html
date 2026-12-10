@@ -1548,9 +1548,15 @@
           // uTop, the material from uTopPbr. Reading both from uTop put the layer's colour
           // into the material channels, so the roughness and metalness sliders looked like
           // they were recolouring the layer.
+          //
+          // Why not just read the right channels out of one texture? This driver treats any
+          // uniform whose swizzle touches green or blue in one branch as touching it in every
+          // branch, so the colour pass came out with r==g (a colour) and the material pass
+          // came out with the colour's green (a second colour). Two textures, one uniform
+          // per pass, is what actually holds.
           vec4 top = (uIsFill == 1)
             ? ((uMode == 0) ? vec4(uFillColor, 1.0) : vec4(0.0, uFillRM.x, uFillRM.y, 1.0))
-            : ((uMode == 0) ? texture2D(uTop, vUv) : texture2D(uTopPbr, vUv));
+            : texture2D(uTop, vUv);
 
           float maskVal = 1.0;
           if (uHasMask == 1) {
@@ -1571,8 +1577,11 @@
             vec3 outRGB = (ar > 1e-5) ? (num / ar) : vec3(0.0);
             gl_FragColor = vec4(outRGB, ar);
           } else {
+            // The PBR pass reads its own texture: a paint layer's pbrRT, or a generator's
+            // texture, whose green and blue are roughness and metalness.
+            vec4 topPbr = (uIsFill == 1) ? top : texture2D(uTopPbr, vUv);
             vec2 outGB = (ar > 1e-5)
-              ? ((1.0 - as) * ab * base.gb + as * top.gb) / ar
+              ? ((1.0 - as) * ab * base.gb + as * topPbr.gb) / ar
               : vec2(0.5, 0.0);
             gl_FragColor = vec4(0.0, outGB.x, outGB.y, ar);
           }
@@ -1887,12 +1896,13 @@
         color,
         roughness,
         metalness,
-        // Generator settings. B defaults to the opposite end of the same ramp, so a new
-        // pattern layer looks like a pattern the moment it is switched on.
+        // Generator settings. B starts equal to A, so switching a pattern on changes the
+        // colour only: moving the colour sliders must never drag roughness or metalness
+        // around with it.
         generator: 0,
         colorB: '#000000',
-        roughnessB: Math.max(0, Math.min(1, 1 - roughness)),
-        metalnessB: Math.max(0, Math.min(1, 1 - metalness)),
+        roughnessB: roughness,
+        metalnessB: metalness,
         scale: 8,
         contrast: 1,
         seed: [0, 0]
@@ -2011,6 +2021,8 @@
       runQuad(blitMat, scratch);
       compositeMat.uniforms.uBase.value = scratch.texture;
       compositeMat.uniforms.uTop.value = srcTex;
+      // The colour pass reads only uTop, the PBR pass only uTopPbr, so each gets exactly the
+      // texture it needs and neither can pick up the other's channels.
       compositeMat.uniforms.uTopPbr.value = srcPbrTex ?? srcTex;
       compositeMat.uniforms.uMask.value = mask ? mask.tex : white1x1Tex;
       compositeMat.uniforms.uHasMask.value = mask ? 1 : 0;
@@ -2046,8 +2058,11 @@
       generatorMat.uniforms.uGen.value = node.generator;
       generatorMat.uniforms.uColorA.value.set(node.color);
       generatorMat.uniforms.uColorB.value.set(node.colorB ?? '#000000');
-      generatorMat.uniforms.uRoughA.value = node.roughness;
-      generatorMat.uniforms.uMetalA.value = node.metalness;
+      // A fill layer's own roughness/metalness are the A values; the B side is the second
+      // stop of the pattern. When a layer was made before B existed, B falls back to A
+      // rather than to a fixed 0.5, which would grade every pattern towards roughness 0.5.
+      generatorMat.uniforms.uRoughA.value = node.roughness ?? 0.5;
+      generatorMat.uniforms.uMetalA.value = node.metalness ?? 0;
       generatorMat.uniforms.uRoughB.value = node.roughnessB ?? 0.5;
       generatorMat.uniforms.uMetalB.value = node.metalnessB ?? 0.0;
       generatorMat.uniforms.uScale.value = Math.max(1, node.scale ?? 8);
@@ -3245,7 +3260,8 @@
       el.addEventListener('change', () => historyCommit());
     }
 
-    // A generated fill has no single colour, so its thumbnail is the pattern itself.
+    // A generated fill has no single colour, so its thumbnail is the pattern itself, drawn
+    // through the same thumbnail material and readback a paint layer uses.
     function updateFillThumbnail(node) {
       if (!node.generator) {
         const sw = document.querySelector(`[data-fill-thumb="${node.id}"]`);
@@ -3253,7 +3269,15 @@
         return;
       }
       renderGenerator(node);
-      updatePaintThumbnail({ id: node.id, colorRT: fillGenRT });
+      const prev = renderer.getRenderTarget();
+      thumbMat.uniforms.uMap.value = fillGenRT.texture;
+      runQuad(thumbMat, thumbRT);
+      renderer.readRenderTargetPixels(thumbRT, 0, 0, THUMB, THUMB, thumbPixels);
+      renderer.setRenderTarget(prev);
+      renderer.setClearColor(bgColor, 1);
+      node.thumbUrl = pixelsToThumbUrl();
+      const imgEl = document.querySelector(`[data-thumb-id="${node.id}"]`);
+      if (imgEl) imgEl.src = node.thumbUrl;
     }
 
     $('fillGenerator').addEventListener('change', e => {
