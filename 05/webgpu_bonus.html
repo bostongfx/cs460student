@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <title>CS460 Assignment 5 - WebGPU</title>
+    <style>
+        html,
+        body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+        }
+
+        #renderCanvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        #materialControls {
+            position: absolute;
+            top: 16px;
+            right: 16px;
+            width: 210px;
+            padding: 14px;
+            border-radius: 8px;
+            background: rgba(20, 20, 20, 0.88);
+            color: white;
+            font-family: Arial, sans-serif;
+            font-size: 13px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+        }
+
+        #materialControls h2 {
+            margin: 0 0 12px;
+            font-size: 16px;
+        }
+
+        #materialControls label {
+            display: block;
+            margin-top: 10px;
+        }
+
+        #materialControls input[type="range"] {
+            width: 100%;
+        }
+
+        #materialControls input[type="color"] {
+            width: 100%;
+            height: 28px;
+            margin-top: 4px;
+        }
+
+        #materialControls .buttons {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+            margin-top: 12px;
+        }
+
+        #materialControls button {
+            padding: 6px;
+            border: 1px solid #777;
+            border-radius: 4px;
+            background: #eee;
+            cursor: pointer;
+        }
+
+        #materialControls #restoreOriginal {
+            grid-column: 1 / -1;
+            margin-top: 4px;
+        }
+    </style>
+    <script src="https://cdn.babylonjs.com/babylon.js"></script>
+    <script src="https://cdn.babylonjs.com/loaders/babylon.glTF2FileLoader.min.js"></script>
+</head>
+
+<body>
+    <canvas id="renderCanvas"></canvas>
+    <div id="materialControls">
+        <h2>Material Controls</h2>
+        <label for="metallic">
+            Metallic: <span id="metallicValue">0.50</span>
+        </label>
+        <input id="metallic" type="range" min="0" max="1" step="0.01" value="0.5">
+
+        <label for="roughness">
+            Roughness: <span id="roughnessValue">0.35</span>
+        </label>
+        <input id="roughness" type="range" min="0" max="1" step="0.01" value="0.35">
+
+        <label for="baseColor">Base Color</label>
+        <input id="baseColor" type="color" value="#ffffff">
+
+        <div class="buttons">
+            <button data-preset="original">Original</button>
+            <button data-preset="gold">Gold</button>
+            <button data-preset="chrome">Chrome</button>
+            <button data-preset="matteBlue">Matte Blue</button>
+            <button id="restoreOriginal">Restore Original Texture</button>
+        </div>
+    </div>
+    <script>
+        window.onload = async function () {
+            const canvas = document.getElementById('renderCanvas');
+
+            const engine = new BABYLON.WebGPUEngine(canvas, { antialiasing: true });
+            await engine.initAsync();
+
+            const scene = new BABYLON.Scene(engine);
+
+            await BABYLON.SceneLoader.AppendAsync('', 'poly.glb', scene);
+
+            // Create image-based lighting so metallic surfaces reflect their surroundings.
+            const environment = scene.createDefaultEnvironment({
+                createGround: false,
+                createSkybox: false
+            });
+
+            const renderableMeshes = scene.meshes.filter(function (mesh) {
+                return mesh.getTotalVertices() > 0;
+            });
+            const originalMaterials = new Map();
+            const pbrMaterials = [];
+
+            renderableMeshes.forEach(function (mesh) {
+                originalMaterials.set(mesh, mesh.material);
+
+                const pbr = new BABYLON.PBRMaterial('pbr_' + mesh.name, scene);
+
+                // Metallic controls how much light behaves like a metal rather than a dielectric.
+                pbr.metallic = 0.5;
+                // Roughness controls the blur of reflections; zero is mirror-like and one is diffuse.
+                pbr.roughness = 0.35;
+                // Base color is multiplied by the original albedo texture when one exists.
+                pbr.albedoColor = BABYLON.Color3.White();
+                pbr.albedoTexture = mesh.material && mesh.material.albedoTexture
+                    ? mesh.material.albedoTexture
+                    : null;
+                pbr.environmentIntensity = 1;
+
+                mesh.material = pbr;
+                pbrMaterials.push(pbr);
+            });
+
+            scene.createDefaultCameraOrLight(true, true, true);
+            scene.activeCamera.attachControl(canvas, true);
+
+            const metallicInput = document.getElementById('metallic');
+            const roughnessInput = document.getElementById('roughness');
+            const baseColorInput = document.getElementById('baseColor');
+            const metallicValue = document.getElementById('metallicValue');
+            const roughnessValue = document.getElementById('roughnessValue');
+
+            function updateControls() {
+                metallicValue.textContent = Number(metallicInput.value).toFixed(2);
+                roughnessValue.textContent = Number(roughnessInput.value).toFixed(2);
+            }
+
+            function applyPBRValues() {
+                pbrMaterials.forEach(function (material) {
+                    material.metallic = Number(metallicInput.value);
+                    material.roughness = Number(roughnessInput.value);
+                    material.albedoColor = BABYLON.Color3.FromHexString(baseColorInput.value);
+                });
+                updateControls();
+            }
+
+            function activatePBR() {
+                renderableMeshes.forEach(function (mesh, index) {
+                    mesh.material = pbrMaterials[index];
+                });
+            }
+
+            function applyPreset(name) {
+                const presets = {
+                    original: { metallic: 0.5, roughness: 0.35, color: '#ffffff' },
+                    gold: { metallic: 1, roughness: 0.25, color: '#ffd700' },
+                    chrome: { metallic: 1, roughness: 0.08, color: '#d9e6ed' },
+                    matteBlue: { metallic: 0.1, roughness: 0.8, color: '#315fbd' }
+                };
+                const preset = presets[name];
+
+                activatePBR();
+                metallicInput.value = preset.metallic;
+                roughnessInput.value = preset.roughness;
+                baseColorInput.value = preset.color;
+                applyPBRValues();
+            }
+
+            metallicInput.addEventListener('input', applyPBRValues);
+            roughnessInput.addEventListener('input', applyPBRValues);
+            baseColorInput.addEventListener('input', applyPBRValues);
+
+            document.querySelectorAll('[data-preset]').forEach(function (button) {
+                button.addEventListener('click', function () {
+                    applyPreset(button.dataset.preset);
+                });
+            });
+
+            document.getElementById('restoreOriginal').addEventListener('click', function () {
+                renderableMeshes.forEach(function (mesh) {
+                    mesh.material = originalMaterials.get(mesh);
+                });
+            });
+
+            engine.runRenderLoop(function () {
+                scene.render();
+            });
+
+            window.addEventListener('resize', function () {
+                engine.resize();
+            });
+        };
+    </script>
+</body>
+
+</html>
