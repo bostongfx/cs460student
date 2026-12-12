@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>CS460 Assignment 5 - WebGPU Bonus</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background-color: black;
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+  </style>
+  <script src="https://cdn.babylonjs.com/babylon.js"></script>
+  <script src="https://cdn.babylonjs.com/loaders/babylon.glTF2FileLoader.min.js"></script>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <script type="module">
+    const canvas = document.getElementById('c');
+
+    let engine = new BABYLON.WebGPUEngine(canvas, { antialiasing: true });
+    await engine.initAsync();
+
+    const scene = new BABYLON.Scene(engine);
+
+    await BABYLON.SceneLoader.AppendAsync('', 'poly.glb', scene);
+
+    scene.createDefaultCameraOrLight(true, true, true);
+    scene.activeCamera.attachControl(canvas, true);
+
+    scene.createDefaultEnvironment({ createGround: false, createSkybox: true });
+
+    const paint = new BABYLON.PBRMaterial('carPaint', scene);
+    paint.metallic = 0.6;
+    paint.roughness = 0.25;
+
+    paint.clearCoat.isEnabled = true;
+    paint.clearCoat.intensity = 1.0;
+    paint.clearCoat.roughness = 0.05;
+
+    paint.iridescence.isEnabled = true;
+    paint.iridescence.intensity = 0.6;
+
+    scene.meshes.forEach((mesh) => {
+      if (mesh.material) {
+        paint.albedoTexture = mesh.material.albedoTexture;
+        mesh.material = paint;
+      }
+    });
+
+    engine.runRenderLoop(() => scene.render());
+    addEventListener('resize', () => engine.resize());
+  </script>
+</body>
+</html>
