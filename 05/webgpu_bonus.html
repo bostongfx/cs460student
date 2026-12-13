@@ -1,0 +1,721 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>CS460 - WebGPU Material Studio</title>
+
+    <script src="https://cdn.babylonjs.com/babylon.js"></script>
+    <script src="https://cdn.babylonjs.com/loaders/babylon.glTF2FileLoader.min.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+            background: #10141f;
+            color: white;
+        }
+
+        #renderCanvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            touch-action: none;
+            outline: none;
+        }
+
+        #heading {
+            position: absolute;
+            top: 24px;
+            left: 24px;
+            pointer-events: none;
+        }
+
+        #heading h1 {
+            font-size: 25px;
+            margin: 0 0 8px;
+        }
+
+        #heading p {
+            color: #a3afc4;
+            font-size: 13px;
+            margin: 0;
+        }
+
+        #engineBadge {
+            display: inline-block;
+            margin-top: 12px;
+            padding: 6px 12px;
+            border: 1px solid #397e63;
+            border-radius: 6px;
+            color: #71e6b2;
+            background: #14352c;
+            font-size: 12px;
+        }
+
+        #panel {
+            position: absolute;
+            top: 24px;
+            right: 24px;
+            width: 280px;
+            max-height: calc(100vh - 48px);
+            overflow-y: auto;
+            padding: 20px;
+            background: rgba(20, 25, 38, 0.95);
+            border: 1px solid #394254;
+            border-radius: 12px;
+        }
+
+        h2 {
+            margin: 0 0 20px;
+            font-size: 18px;
+        }
+
+        h3 {
+            font-size: 12px;
+            color: #a3afc4;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin: 20px 0 12px;
+        }
+
+        .presets {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+
+        button {
+            background: #293246;
+            color: white;
+            border: 1px solid #414c62;
+            border-radius: 6px;
+            padding: 10px;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #3b4965;
+        }
+
+        button.active {
+            border-color: #68aaff;
+            background: #234a80;
+        }
+
+        .control {
+            margin: 15px 0;
+        }
+
+        .control label {
+            display: flex;
+            justify-content: space-between;
+            font-size: 13px;
+            margin-bottom: 8px;
+        }
+
+        .value {
+            color: #8cbaff;
+        }
+
+        input[type="range"] {
+            width: 100%;
+            accent-color: #70aaff;
+        }
+
+        input[type="color"] {
+            width: 100%;
+            height: 35px;
+            border: 1px solid #414c62;
+            border-radius: 5px;
+            background: transparent;
+            cursor: pointer;
+        }
+
+        input[type="checkbox"] {
+            accent-color: #70aaff;
+        }
+
+        .checkbox-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 12px 0;
+            font-size: 13px;
+        }
+
+        #reset {
+            width: 100%;
+            margin-top: 15px;
+        }
+
+        #fps {
+            position: absolute;
+            bottom: 24px;
+            left: 24px;
+            padding: 10px 15px;
+            background: rgba(20, 25, 38, 0.9);
+            border: 1px solid #394254;
+            border-radius: 6px;
+            color: #71e6b2;
+            font-family: monospace;
+            font-size: 14px;
+        }
+
+        #loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: #20293b;
+            border-radius: 10px;
+            padding: 20px 30px;
+            text-align: center;
+        }
+
+        #instructions {
+            position: absolute;
+            bottom: 24px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #a3afc4;
+            font-size: 12px;
+            pointer-events: none;
+        }
+    </style>
+</head>
+
+<body>
+
+    <canvas id="renderCanvas"></canvas>
+
+    <div id="heading">
+        <h1>WebGPU Material Studio</h1>
+        <p>CS460 Assignment 05 | Super Bonus</p>
+        <div id="engineBadge">Babylon.js / WebGPU</div>
+    </div>
+
+    <div id="loading">Initializing WebGPU...</div>
+
+    <div id="panel">
+
+        <h2>Material Editor</h2>
+
+        <h3>Material Presets</h3>
+
+        <div class="presets">
+            <button data-preset="original">Original</button>
+            <button data-preset="gold">Gold</button>
+            <button data-preset="chrome">Chrome</button>
+            <button data-preset="copper">Copper</button>
+            <button data-preset="plastic">Plastic</button>
+            <button data-preset="ceramic">Ceramic</button>
+            <button data-preset="emissive">Emissive</button>
+        </div>
+
+        <h3>PBR Properties</h3>
+
+        <div class="control">
+            <label>Base Color</label>
+            <input type="color" id="color" value="#d4af37">
+        </div>
+
+        <div class="control">
+            <label>
+                Metallic
+                <span class="value" id="metallicValue">1.00</span>
+            </label>
+            <input type="range" id="metallic"
+                   min="0" max="1" step="0.01" value="1">
+        </div>
+
+        <div class="control">
+            <label>
+                Roughness
+                <span class="value" id="roughnessValue">0.20</span>
+            </label>
+            <input type="range" id="roughness"
+                   min="0" max="1" step="0.01" value="0.2">
+        </div>
+
+        <div class="control">
+            <label>
+                Clear Coat
+                <span class="value" id="coatValue">0.10</span>
+            </label>
+            <input type="range" id="coat"
+                   min="0" max="1" step="0.01" value="0.1">
+        </div>
+
+        <div class="control">
+            <label>
+                Emissive Intensity
+                <span class="value" id="emissiveValue">0.00</span>
+            </label>
+            <input type="range" id="emissive"
+                   min="0" max="2" step="0.01" value="0">
+        </div>
+
+        <h3>Scene Controls</h3>
+
+        <div class="control">
+            <label>
+                Light Intensity
+                <span class="value" id="lightValue">2.00</span>
+            </label>
+            <input type="range" id="light"
+                   min="0" max="5" step="0.1" value="2">
+        </div>
+
+        <div class="control">
+            <label>
+                Environment
+                <span class="value" id="environmentValue">1.00</span>
+            </label>
+            <input type="range" id="environment"
+                   min="0" max="3" step="0.1" value="1">
+        </div>
+
+        <div class="checkbox-row">
+            <input type="checkbox" id="rotate">
+            <label for="rotate">Auto Rotation</label>
+        </div>
+
+        <div class="checkbox-row">
+            <input type="checkbox" id="wireframe">
+            <label for="wireframe">Wireframe</label>
+        </div>
+
+        <button id="reset">Reset All Settings</button>
+
+    </div>
+
+    <div id="fps">FPS: --</div>
+
+    <div id="instructions">
+        Drag to rotate | Scroll to zoom
+    </div>
+
+    <script type="module">
+
+        const $ = id => document.getElementById(id);
+
+        const canvas = $("renderCanvas");
+        const loading = $("loading");
+
+        async function initialize() {
+
+            // Initialize WebGPU
+            const engine = new BABYLON.WebGPUEngine(canvas, {
+                antialiasing: true
+            });
+
+            await engine.initAsync();
+
+            console.log("WebGPU initialized successfully");
+
+            // Create scene
+            const scene = new BABYLON.Scene(engine);
+
+            scene.clearColor = new BABYLON.Color4(
+                0.055, 0.075, 0.12, 1
+            );
+
+            // Environment reflections
+            scene.environmentTexture =
+                BABYLON.CubeTexture.CreateFromPrefilteredData(
+                    "https://assets.babylonjs.com/environments/environmentSpecular.env",
+                    scene
+                );
+
+            scene.environmentIntensity = 1;
+
+            loading.textContent = "Loading Stitch model...";
+
+            // Load original PolyCam model
+            await BABYLON.SceneLoader.AppendAsync(
+                "",
+                "poly.glb",
+                scene
+            );
+
+            // Find actual geometry meshes
+            const meshes = scene.meshes.filter(mesh =>
+                mesh.getTotalVertices() > 0 && mesh.material
+            );
+
+            if (meshes.length === 0) {
+                throw new Error("No renderable meshes found");
+            }
+
+            console.log("Loaded meshes:", meshes);
+
+            // Preserve original materials
+            const originalMaterials = new Map();
+
+            meshes.forEach(mesh => {
+                originalMaterials.set(mesh, mesh.material);
+            });
+
+            // Camera setup
+            scene.createDefaultCameraOrLight(true, false, true);
+
+            const camera = scene.activeCamera;
+
+            camera.attachControl(canvas, true);
+            camera.radius *= 0.65;
+            camera.wheelDeltaPercentage = 0.01;
+
+            const initialCamera = {
+                alpha: camera.alpha,
+                beta: camera.beta,
+                radius: camera.radius,
+                target: camera.target.clone()
+            };
+
+            // Main lighting
+            const keyLight = new BABYLON.HemisphericLight(
+                "keyLight",
+                new BABYLON.Vector3(0, 1, 0),
+                scene
+            );
+
+            keyLight.intensity = 2;
+
+            // Fill lighting
+            const fillLight = new BABYLON.DirectionalLight(
+                "fillLight",
+                new BABYLON.Vector3(-1, -1, -1),
+                scene
+            );
+
+            fillLight.intensity = 0.7;
+
+            // Glow effects
+            const glow = new BABYLON.GlowLayer(
+                "glowLayer",
+                scene
+            );
+
+            glow.intensity = 0.5;
+
+            // Custom PBR material
+            const material = new BABYLON.PBRMaterial(
+                "customPBR",
+                scene
+            );
+
+            material.metallic = 1;
+            material.roughness = 0.2;
+
+            material.albedoColor =
+                BABYLON.Color3.FromHexString("#d4af37");
+
+            material.clearCoat.isEnabled = true;
+            material.clearCoat.intensity = 0.1;
+            material.clearCoat.roughness = 0.1;
+
+            material.emissiveColor =
+                BABYLON.Color3.Black();
+
+            // Material presets
+            const presets = {
+
+                gold: {
+                    color: "#d4af37",
+                    metallic: 1,
+                    roughness: 0.2,
+                    coat: 0.1,
+                    emissive: 0
+                },
+
+                chrome: {
+                    color: "#e1e6ef",
+                    metallic: 1,
+                    roughness: 0.04,
+                    coat: 0,
+                    emissive: 0
+                },
+
+                copper: {
+                    color: "#b87333",
+                    metallic: 1,
+                    roughness: 0.25,
+                    coat: 0,
+                    emissive: 0
+                },
+
+                plastic: {
+                    color: "#2878e8",
+                    metallic: 0,
+                    roughness: 0.3,
+                    coat: 0.8,
+                    emissive: 0
+                },
+
+                ceramic: {
+                    color: "#f4f1e8",
+                    metallic: 0,
+                    roughness: 0.12,
+                    coat: 1,
+                    emissive: 0
+                },
+
+                emissive: {
+                    color: "#00e5c8",
+                    metallic: 0.3,
+                    roughness: 0.25,
+                    coat: 0.2,
+                    emissive: 1
+                }
+
+            };
+
+            // Update displayed values
+            function updateLabels() {
+
+                [
+                    "metallic",
+                    "roughness",
+                    "coat",
+                    "emissive",
+                    "light",
+                    "environment"
+                ].forEach(id => {
+
+                    $(id + "Value").textContent =
+                        Number($(id).value).toFixed(2);
+
+                });
+
+            }
+
+            // Apply custom PBR material
+            function updateMaterial() {
+
+                const color = BABYLON.Color3.FromHexString(
+                    $("color").value
+                );
+
+                material.albedoColor = color;
+
+                material.metallic =
+                    Number($("metallic").value);
+
+                material.roughness =
+                    Number($("roughness").value);
+
+                material.clearCoat.intensity =
+                    Number($("coat").value);
+
+                material.emissiveColor = color.scale(
+                    Number($("emissive").value)
+                );
+
+                material.wireframe =
+                    $("wireframe").checked;
+
+                // Assign material to the loaded meshes
+                meshes.forEach(mesh => {
+                    mesh.material = material;
+                });
+
+                updateLabels();
+
+            }
+
+            // Highlight selected preset
+            function highlightPreset(name) {
+
+                document.querySelectorAll(
+                    "[data-preset]"
+                ).forEach(button => {
+
+                    button.classList.toggle(
+                        "active",
+                        button.dataset.preset === name
+                    );
+
+                });
+
+            }
+
+            // Apply material preset
+            function applyPreset(name) {
+
+                highlightPreset(name);
+
+                if (name === "original") {
+
+                    meshes.forEach(mesh => {
+
+                        mesh.material =
+                            originalMaterials.get(mesh);
+
+                        mesh.material.wireframe =
+                            $("wireframe").checked;
+
+                    });
+
+                    return;
+
+                }
+
+                const preset = presets[name];
+
+                $("color").value = preset.color;
+                $("metallic").value = preset.metallic;
+                $("roughness").value = preset.roughness;
+                $("coat").value = preset.coat;
+                $("emissive").value = preset.emissive;
+
+                updateMaterial();
+
+            }
+
+            // Material preset buttons
+            document.querySelectorAll(
+                "[data-preset]"
+            ).forEach(button => {
+
+                button.addEventListener("click", () => {
+                    applyPreset(button.dataset.preset);
+                });
+
+            });
+
+            // Interactive PBR controls
+            [
+                "color",
+                "metallic",
+                "roughness",
+                "coat",
+                "emissive"
+            ].forEach(id => {
+
+                $(id).addEventListener("input", () => {
+
+                    highlightPreset("custom");
+                    updateMaterial();
+
+                });
+
+            });
+
+            // Light intensity control
+            $("light").addEventListener("input", () => {
+
+                keyLight.intensity =
+                    Number($("light").value);
+
+                updateLabels();
+
+            });
+
+            // Environment intensity control
+            $("environment").addEventListener("input", () => {
+
+                scene.environmentIntensity =
+                    Number($("environment").value);
+
+                updateLabels();
+
+            });
+
+            // Wireframe visualization
+            $("wireframe").addEventListener("change", () => {
+
+                meshes.forEach(mesh => {
+
+                    if (mesh.material) {
+                        mesh.material.wireframe =
+                            $("wireframe").checked;
+                    }
+
+                });
+
+            });
+
+            // Reset all settings
+            $("reset").addEventListener("click", () => {
+
+                $("rotate").checked = false;
+                $("wireframe").checked = false;
+
+                $("light").value = 2;
+                $("environment").value = 1;
+
+                keyLight.intensity = 2;
+                scene.environmentIntensity = 1;
+
+                camera.setTarget(
+                    initialCamera.target.clone()
+                );
+
+                camera.alpha = initialCamera.alpha;
+                camera.beta = initialCamera.beta;
+                camera.radius = initialCamera.radius;
+
+                applyPreset("gold");
+                updateLabels();
+
+            });
+
+            // Start with gold material
+            applyPreset("gold");
+
+            updateLabels();
+
+            loading.style.display = "none";
+
+            // Rendering loop
+            engine.runRenderLoop(() => {
+
+                if ($("rotate").checked) {
+
+                    camera.alpha +=
+                        engine.getDeltaTime() * 0.0004;
+
+                }
+
+                scene.render();
+
+                $("fps").textContent =
+                    "FPS: " + Math.round(engine.getFps());
+
+            });
+
+            // Resize handling
+            window.addEventListener("resize", () => {
+                engine.resize();
+            });
+
+            console.log("Material Studio initialized");
+            console.log("Custom PBR material:", material);
+
+        }
+
+        initialize().catch(error => {
+
+            console.error(error);
+
+            loading.textContent =
+                "Initialization failed: " + error.message;
+
+        });
+
+    </script>
+
+</body>
+
+</html>

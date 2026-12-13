@@ -1,0 +1,1048 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>CS460 - Assignment 05</title>
+
+    <link rel="icon" href="data:,">
+
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: black;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+        }
+    }
+    </script>
+
+    <script src="https://mrdoob.github.io/stats.js/build/stats.min.js"></script>
+
+</head>
+
+<body>
+
+    <script type="module">
+
+        // ==========================================
+        // IMPORT LIBRARIES
+        // ==========================================
+
+        import * as THREE from 'three';
+
+        import { OrbitControls } from
+            'three/addons/controls/OrbitControls.js';
+
+        import { AnaglyphEffect } from
+            'three/addons/effects/AnaglyphEffect.js';
+
+        import { GLTFLoader } from
+            'three/addons/loaders/GLTFLoader.js';
+
+        import { VertexNormalsHelper } from
+            'three/addons/helpers/VertexNormalsHelper.js';
+
+        import { Pane } from
+            'https://cdn.jsdelivr.net/npm/tweakpane@4.0.5/dist/tweakpane.min.js';
+
+
+        // ==========================================
+        // GLOBAL VARIABLES
+        // ==========================================
+
+        let scene;
+        let camera;
+        let renderer;
+        let controls;
+        let effect;
+
+        let light;
+        let ambientLight;
+
+        let loader;
+        let poly;
+        let blender;
+
+        let pane;
+        let stats;
+
+        const normalsHelpers = [];
+
+        const originalMaterials = new Map();
+
+        const normalMaterial = new THREE.MeshNormalMaterial();
+
+
+        // ==========================================
+        // ROTATION QUATERNIONS
+        // ==========================================
+
+        const identityQuaternion =
+            new THREE.Quaternion(0, 0, 0, 1);
+
+        const rotationQuaternion =
+            new THREE.Quaternion().setFromAxisAngle(
+                new THREE.Vector3(1, 0, 0),
+                Math.PI
+            );
+
+
+        // ==========================================
+        // SCENE SETTINGS
+        // ==========================================
+
+        window.SCENE = {
+
+            anaglyph: false,
+
+            ambientColor: '#ffffff',
+
+            poly: null,
+
+            blender: null,
+
+            polyWireframe: false,
+
+            rotate_poly: false,
+
+            rotate_blender: false,
+
+            showNormals: false,
+
+            useNormalMaterial: false,
+
+            do_rotate_poly: function () {
+
+                window.SCENE.rotate_poly =
+                    !window.SCENE.rotate_poly;
+
+            },
+
+            do_rotate_blender: function () {
+
+                window.SCENE.rotate_blender =
+                    !window.SCENE.rotate_blender;
+
+            }
+
+        };
+
+
+        // ==========================================
+        // INITIALIZE SCENE
+        // ==========================================
+
+        window.onload = async function () {
+
+            scene = new THREE.Scene();
+
+            scene.background = new THREE.Color(0x000000);
+
+
+            // ======================================
+            // CAMERA
+            // ======================================
+
+            camera = new THREE.PerspectiveCamera(
+                75,
+                window.innerWidth / window.innerHeight,
+                0.1,
+                10000
+            );
+
+            camera.position.set(0, 10, 15);
+
+
+            // ======================================
+            // RENDERER
+            // ======================================
+
+            renderer = new THREE.WebGLRenderer({
+                antialias: true
+            });
+
+            renderer.setPixelRatio(window.devicePixelRatio);
+
+            renderer.setSize(
+                window.innerWidth,
+                window.innerHeight
+            );
+
+            document.body.appendChild(renderer.domElement);
+
+
+            // ======================================
+            // DIRECTIONAL LIGHT
+            // ======================================
+
+            light = new THREE.DirectionalLight(
+                0xffffff,
+                3
+            );
+
+            light.position.set(10, 20, 15);
+
+            scene.add(light);
+
+
+            // ======================================
+            // AMBIENT LIGHT
+            // ======================================
+
+            ambientLight = new THREE.AmbientLight(
+                0xffffff,
+                1
+            );
+
+            scene.add(ambientLight);
+
+
+            // ======================================
+            // ORBIT CONTROLS
+            // ======================================
+
+            controls = new OrbitControls(
+                camera,
+                renderer.domElement
+            );
+
+            controls.enableDamping = true;
+
+            controls.dampingFactor = 0.05;
+
+            controls.target.set(0, 0, 0);
+
+            controls.update();
+
+
+            // ======================================
+            // ANAGLYPH EFFECT
+            // ======================================
+
+            effect = new AnaglyphEffect(renderer);
+
+            effect.setSize(
+                window.innerWidth,
+                window.innerHeight
+            );
+
+
+            // ======================================
+            // INITIALIZE TWEAKPANE
+            // ======================================
+
+            setupUI();
+
+
+            // ======================================
+            // INITIALIZE STATS.JS
+            // ======================================
+
+            if (typeof Stats !== 'undefined') {
+
+                stats = new Stats();
+
+                stats.showPanel(0);
+
+                document.body.appendChild(stats.domElement);
+
+                console.log("Stats.js initialized successfully!");
+
+            } else {
+
+                console.warn("Stats.js could not be loaded.");
+
+            }
+
+
+            // ======================================
+            // LOAD BOTH GLB MODELS
+            // ======================================
+
+            loader = new GLTFLoader();
+
+            try {
+
+                const [polyGLTF, blenderGLTF] =
+                    await Promise.all([
+
+                        loader.loadAsync('./poly.glb'),
+
+                        loader.loadAsync('./edited.glb')
+
+                    ]);
+
+
+                // Original PolyCam model
+
+                poly = prepareModel(polyGLTF.scene);
+
+                scene.add(poly);
+
+                window.SCENE.poly = poly;
+
+                console.log(
+                    "PolyCam model loaded successfully!"
+                );
+
+
+                // Edited Blender model
+
+                blender = prepareModel(blenderGLTF.scene);
+
+                scene.add(blender);
+
+                window.SCENE.blender = blender;
+
+                console.log(
+                    "Blender model loaded successfully!"
+                );
+
+
+                // Align both models
+
+                alignModels();
+
+
+                // Adjust camera
+
+                fitCamera();
+
+
+                // Create PolyCam controls
+
+                setupPolyCamUI();
+
+
+                // Prepare Blender normals and materials
+
+                setupBlenderMesh();
+
+
+                // Create Blender controls
+
+                setupBlenderUI();
+
+
+            } catch (error) {
+
+                console.error(
+                    "Error loading GLB models:",
+                    error
+                );
+
+            }
+
+
+            // ======================================
+            // WINDOW RESIZE EVENT
+            // ======================================
+
+            window.addEventListener(
+                'resize',
+                onWindowResize
+            );
+
+
+            // Start animation
+
+            animate();
+
+        };
+
+
+        // ==========================================
+        // SCENE USER INTERFACE
+        // ==========================================
+
+        function setupUI() {
+
+            pane = new Pane();
+
+            const sceneui = pane.addFolder({
+
+                title: 'Scene',
+
+                expanded: true
+
+            });
+
+
+            // Anaglyph checkbox
+
+            sceneui.addBinding(
+                window.SCENE,
+                'anaglyph',
+                {
+                    label: 'Anaglyph'
+                }
+            );
+
+
+            // Light X position
+
+            sceneui.addBinding(
+                light.position,
+                'x',
+                {
+                    min: -100,
+                    max: 100,
+                    label: 'Light X'
+                }
+            );
+
+
+            // Light Y position
+
+            sceneui.addBinding(
+                light.position,
+                'y',
+                {
+                    min: -100,
+                    max: 100,
+                    label: 'Light Y'
+                }
+            );
+
+
+            // Light Z position
+
+            sceneui.addBinding(
+                light.position,
+                'z',
+                {
+                    min: -100,
+                    max: 100,
+                    label: 'Light Z'
+                }
+            );
+
+
+            // Directional light intensity
+
+            sceneui.addBinding(
+                light,
+                'intensity',
+                {
+                    min: 0,
+                    max: 10,
+                    step: 0.1,
+                    label: 'Intensity'
+                }
+            );
+
+
+            // Ambient light color
+
+            sceneui.addBinding(
+                window.SCENE,
+                'ambientColor',
+                {
+                    label: 'AmbientLight Color',
+                    view: 'color'
+                }
+            ).on('change', function (event) {
+
+                ambientLight.color.set(event.value);
+
+            });
+
+        }
+
+
+        // ==========================================
+        // POLYCAM MESH USER INTERFACE
+        // ==========================================
+
+        function setupPolyCamUI() {
+
+            const polyui = pane.addFolder({
+
+                title: 'PolyCam Mesh',
+
+                expanded: true
+
+            });
+
+
+            // Wireframe checkbox
+
+            polyui.addBinding(
+                window.SCENE,
+                'polyWireframe',
+                {
+                    label: 'wireframe'
+                }
+            ).on('change', function (event) {
+
+                setWireframe(
+                    window.SCENE.poly,
+                    event.value
+                );
+
+            });
+
+
+            // Rotation button
+
+            polyui.addButton({
+
+                title: 'rotate!'
+
+            }).on('click', function () {
+
+                window.SCENE.do_rotate_poly();
+
+            });
+
+        }
+
+
+        // ==========================================
+        // PREPARE BLENDER NORMALS AND MATERIALS
+        // ==========================================
+
+        function setupBlenderMesh() {
+
+            blender.updateMatrixWorld(true);
+
+            blender.traverse(function (child) {
+
+                if (!child.isMesh) return;
+
+
+                // Store original textured material
+
+                if (Array.isArray(child.material)) {
+
+                    originalMaterials.set(
+                        child,
+                        child.material.map(
+                            material => material.clone()
+                        )
+                    );
+
+                } else {
+
+                    originalMaterials.set(
+                        child,
+                        child.material.clone()
+                    );
+
+                }
+
+
+                // Generate normals if missing
+
+                if (!child.geometry.attributes.normal) {
+
+                    child.geometry.computeVertexNormals();
+
+                }
+
+
+                // Create blue vertex normals
+
+                const helper = new VertexNormalsHelper(
+                    child,
+                    0.1,
+                    0x0000ff
+                );
+
+
+                // Hide normals initially
+
+                helper.visible = false;
+
+
+                // Store helper
+
+                normalsHelpers.push(helper);
+
+
+                // Add helper to scene
+
+                scene.add(helper);
+
+            });
+
+            console.log(
+                "Blender normals helpers created:",
+                normalsHelpers.length
+            );
+
+        }
+
+
+        // ==========================================
+        // BLENDER MESH USER INTERFACE
+        // ==========================================
+
+        function setupBlenderUI() {
+
+            const blenderui = pane.addFolder({
+
+                title: 'Blender Mesh',
+
+                expanded: true
+
+            });
+
+
+            // Show vertex normals
+
+            blenderui.addBinding(
+                window.SCENE,
+                'showNormals',
+                {
+                    label: 'Show normals!'
+                }
+            ).on('change', function (event) {
+
+                blender.updateMatrixWorld(true);
+
+                normalsHelpers.forEach(function (helper) {
+
+                    helper.visible = event.value;
+
+                    if (helper.visible) {
+
+                        helper.update();
+
+                    }
+
+                });
+
+            });
+
+
+            // Independent Blender rotation
+
+            blenderui.addButton({
+
+                title: 'rotate!'
+
+            }).on('click', function () {
+
+                window.SCENE.do_rotate_blender();
+
+            });
+
+
+            // Change material button
+
+            blenderui.addButton({
+
+                title: 'Change Material!'
+
+            }).on('click', function () {
+
+                changeBlenderMaterial();
+
+            });
+
+        }
+
+
+        // ==========================================
+        // CHANGE BLENDER MATERIAL
+        // ==========================================
+
+        function changeBlenderMaterial() {
+
+            window.SCENE.useNormalMaterial =
+                !window.SCENE.useNormalMaterial;
+
+
+            blender.traverse(function (child) {
+
+                if (!child.isMesh) return;
+
+                const original = originalMaterials.get(child);
+
+                if (!original) return;
+
+
+                if (window.SCENE.useNormalMaterial) {
+
+                    // Apply MeshNormalMaterial
+
+                    child.material = Array.isArray(original)
+                        ? original.map(() => normalMaterial)
+                        : normalMaterial;
+
+                } else {
+
+                    // Restore original material
+
+                    child.material = original;
+
+                }
+
+            });
+
+        }
+
+
+        // ==========================================
+        // WIREFRAME FUNCTION
+        // ==========================================
+
+        function setWireframe(model, enabled) {
+
+            if (!model) return;
+
+            model.traverse(function (child) {
+
+                if (child.isMesh) {
+
+                    const materials =
+                        Array.isArray(child.material)
+                        ? child.material
+                        : [child.material];
+
+                    materials.forEach(function (material) {
+
+                        if (material &&
+                            'wireframe' in material) {
+
+                            material.wireframe = enabled;
+
+                            material.needsUpdate = true;
+
+                        }
+
+                    });
+
+                }
+
+            });
+
+        }
+
+
+        // ==========================================
+        // PREPARE MODEL
+        // ==========================================
+
+        function prepareModel(model) {
+
+            const root = model.children.length === 1
+                ? model.children[0]
+                : model;
+
+
+            // Reset quaternion to identity
+
+            root.quaternion.set(0, 0, 0, 1);
+
+
+            // Create transformation group
+
+            const group = new THREE.Group();
+
+            group.add(model);
+
+
+            // Assignment-required scaling
+
+            group.scale.set(10, 10, 10);
+
+
+            // Calculate bounding box
+
+            const box = new THREE.Box3()
+                .setFromObject(group);
+
+            const center = box.getCenter(
+                new THREE.Vector3()
+            );
+
+
+            // Center model
+
+            model.position.sub(
+                center.divideScalar(10)
+            );
+
+            group.updateMatrixWorld(true);
+
+            return group;
+
+        }
+
+
+        // ==========================================
+        // ALIGN BOTH MODELS
+        // ==========================================
+
+        function alignModels() {
+
+            const polyBox = new THREE.Box3()
+                .setFromObject(poly);
+
+            const blenderBox = new THREE.Box3()
+                .setFromObject(blender);
+
+            const polySize = polyBox.getSize(
+                new THREE.Vector3()
+            );
+
+            const blenderSize = blenderBox.getSize(
+                new THREE.Vector3()
+            );
+
+
+            // Calculate spacing
+
+            const gap = Math.max(
+                polySize.x,
+                blenderSize.x
+            ) * 0.25;
+
+
+            // Original model on the left
+
+            poly.position.x =
+                -(polySize.x + gap) / 2;
+
+
+            // Edited model on the right
+
+            blender.position.x =
+                (blenderSize.x + gap) / 2;
+
+
+            // Align model bottoms
+
+            poly.position.y = -polyBox.min.y;
+
+            blender.position.y = -blenderBox.min.y;
+
+
+            poly.updateMatrixWorld(true);
+
+            blender.updateMatrixWorld(true);
+
+            console.log("PolyCam dimensions:", polySize);
+
+            console.log("Blender dimensions:", blenderSize);
+
+        }
+
+
+        // ==========================================
+        // AUTOMATIC CAMERA POSITIONING
+        // ==========================================
+
+        function fitCamera() {
+
+            if (!poly || !blender) return;
+
+            const box = new THREE.Box3();
+
+            box.expandByObject(poly);
+
+            box.expandByObject(blender);
+
+            const center = box.getCenter(
+                new THREE.Vector3()
+            );
+
+            const sphere = box.getBoundingSphere(
+                new THREE.Sphere()
+            );
+
+            const verticalFOV = THREE.MathUtils.degToRad(
+                camera.fov
+            );
+
+            const horizontalFOV = 2 * Math.atan(
+                Math.tan(verticalFOV / 2) * camera.aspect
+            );
+
+            const limitingFOV = Math.min(
+                verticalFOV,
+                horizontalFOV
+            );
+
+            const distance = Math.max(
+                sphere.radius / Math.sin(limitingFOV / 2)
+                * 1.25,
+                0.5
+            );
+
+            const direction = new THREE.Vector3(
+                0, 0.6, 1
+            ).normalize();
+
+            camera.position.copy(center).addScaledVector(
+                direction,
+                distance
+            );
+
+            camera.near = Math.max(
+                distance / 1000,
+                0.001
+            );
+
+            camera.far = Math.max(
+                10000,
+                distance * 10
+            );
+
+            camera.updateProjectionMatrix();
+
+            controls.target.copy(center);
+
+            controls.update();
+
+        }
+
+
+        // ==========================================
+        // WINDOW RESIZE FUNCTION
+        // ==========================================
+
+        function onWindowResize() {
+
+            camera.aspect =
+                window.innerWidth / window.innerHeight;
+
+            camera.updateProjectionMatrix();
+
+            renderer.setSize(
+                window.innerWidth,
+                window.innerHeight
+            );
+
+            effect.setSize(
+                window.innerWidth,
+                window.innerHeight
+            );
+
+        }
+
+
+        // ==========================================
+        // ANIMATION LOOP
+        // ==========================================
+
+        function animate() {
+
+            requestAnimationFrame(animate);
+
+
+            // Update OrbitControls
+
+            controls.update();
+
+
+            // ======================================
+            // POLYCAM SLERP ROTATION
+            // ======================================
+
+            if (window.SCENE.poly) {
+
+                window.SCENE.poly.quaternion.slerp(
+
+                    window.SCENE.rotate_poly
+                        ? rotationQuaternion
+                        : identityQuaternion,
+
+                    0.01
+
+                );
+
+            }
+
+
+            // ======================================
+            // BLENDER SLERP ROTATION
+            // ======================================
+
+            if (window.SCENE.blender) {
+
+                window.SCENE.blender.quaternion.slerp(
+
+                    window.SCENE.rotate_blender
+                        ? rotationQuaternion
+                        : identityQuaternion,
+
+                    0.01
+
+                );
+
+
+                // Update model transformations
+
+                window.SCENE.blender.updateMatrixWorld(true);
+
+
+                // Update visible vertex normals
+
+                normalsHelpers.forEach(function (helper) {
+
+                    if (helper.visible) {
+
+                        helper.update();
+
+                    }
+
+                });
+
+            }
+
+
+            // ======================================
+            // ANAGLYPH / NORMAL RENDERING
+            // ======================================
+
+            if (window.SCENE.anaglyph) {
+
+                effect.render(scene, camera);
+
+            } else {
+
+                renderer.render(scene, camera);
+
+            }
+
+
+            // ======================================
+            // UPDATE STATS.JS
+            // ======================================
+
+            if (stats) {
+
+                stats.update();
+
+            }
+
+        }
+
+    </script>
+
+</body>
+
+</html>
