@@ -1,0 +1,73 @@
+.hero-spiral {
+  position: relative;
+  min-width: 0;
+  margin: 0;
+  align-self: center;
+}
+.hero-spiral-visual {
+  height: clamp(420px, 68svh, 660px);
+  position: relative;
+  overflow: hidden;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black 12%,
+    black 85%,
+    transparent
+  );
+}
+.hero-spiral .infinite-spiral__item {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 12px 24px -12px rgb(73 51 41 / 25%);
+}
+.hero-spiral-still {
+  height: 100%;
+  position: relative;
+  max-width: 520px;
+  margin-inline: auto;
+}
+.hero-spiral-still-card {
+  position: absolute;
+  width: 44%;
+  aspect-ratio: 1.2;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: 0 10px 28px -12px #49332940;
+}
+.hero-spiral-still-card:nth-child(1) {
+  left: 4%;
+  top: 18%;
+  transform: rotate(-8deg);
+}
+.hero-spiral-still-card:nth-child(2) {
+  right: 2%;
+  top: 34%;
+  transform: rotate(9deg);
+  z-index: 1;
+}
+.hero-spiral-still-card:nth-child(3) {
+  left: 9%;
+  bottom: 12%;
+  transform: rotate(-3deg);
+}
+@media (max-width: 1000px) {
+  .hero-spiral {
+    width: 100%;
+    max-width: 640px;
+    justify-self: center;
+  }
+  .hero-spiral-visual {
+    height: 380px;
+  }
+}
+@media (max-width: 639px), (max-height: 649px) {
+  .hero-spiral-visual {
+    height: clamp(210px, 56vw, 300px);
+  }
+  .hero-spiral-still {
+    max-width: 400px;
+  }
+}

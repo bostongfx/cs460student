@@ -1,0 +1,8 @@
+{
+  "width": 1280,
+  "height": 720,
+  "meanAbsoluteChannelDifference": 3.4891102430555554,
+  "rootMeanSquareDifference": 4.5340822885203655,
+  "psnrDb": 35.001015652260314,
+  "note": "Single matched offline PlayCanvas render; not a comprehensive quality or Spark performance measure."
+}

@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VowScape · Garden prototype</title>
+  <style>
+    *{box-sizing:border-box} body{margin:0;background:#e7e5dd;color:#343c32;font:14px system-ui} canvas{display:block;width:100%;height:100vh}
+    aside{position:absolute;top:24px;left:24px;width:270px;background:#fffffff0;padding:24px;border:1px solid #ffffff;border-radius:18px;box-shadow:0 12px 45px #273b2520}
+    small{letter-spacing:.18em;font-size:10px;text-transform:uppercase;color:#6d7962} h1{font:38px Georgia;margin:10px 0} p{line-height:1.6;color:#6a7166} label{display:flex;align-items:center;justify-content:space-between;margin:18px 0} input{width:45px;height:30px;border:0;background:none;cursor:pointer} button{padding:10px 13px;border:1px solid #d8ddcf;border-radius:8px;background:#f5f6f0;color:#343c32;cursor:pointer} button:hover{background:#e5ebde} .buttons{display:flex;gap:8px;flex-wrap:wrap} footer{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);background:#ffffffe0;padding:10px 18px;border-radius:30px;white-space:nowrap;font-size:12px} #status{font-size:12px} @media(max-width:600px){aside{top:auto;bottom:44px;left:12px;right:12px;width:auto;padding:12px 16px}h1{font-size:26px;margin:4px 0}aside>p:not(#status){display:none}label{display:inline-flex;gap:8px;margin:6px 12px 8px 0}.buttons{display:inline-flex}#status{margin:8px 0 0;font-size:11px}footer{font-size:10px;bottom:10px}}
+  </style>
+  <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+  <canvas id="venue" aria-label="Interactive 3D garden wedding venue"></canvas>
+  <aside>
+    <small>Your day, imagined</small><h1>VowScape</h1>
+    <p id="description">Say your vows in the garden.<br>Celebrate in the glass pavilion.</p>
+    <label>Table linen <input id="linen" type="color" value="#f5e8dc"></label>
+    <label>Flower palette <input id="flowers" type="color" value="#e6a4ac"></label>
+    <div class="buttons"><button id="light">Evening lighting</button><button id="reset">Reset view</button><button id="layout">Layout view</button></div>
+    <div class="buttons" style="margin-top:10px"><button id="enter">Enter reception →</button><button id="back" hidden>← Return to garden</button></div>
+    <p id="status" role="status">Loading the garden…</p>
+  </aside>
+  <footer>Drag to orbit · Scroll to zoom · Right-drag to pan</footer>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // The venue is assembled from individual meshes, like a miniature set.
+    const renderer = new THREE.WebGLRenderer({canvas:document.querySelector('#venue'),antialias:true});
+    renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+    renderer.shadowMap.enabled=true;
+    renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+    const scene=new THREE.Scene();
+    scene.background=new THREE.Color('#e7e5dd');
+    const camera=new THREE.PerspectiveCamera(42,1,.1,100);
+    const controls=new OrbitControls(camera,renderer.domElement);
+    controls.enableDamping=true; controls.maxPolarAngle=Math.PI/2-.06;
+    controls.minDistance=6; controls.maxDistance=45;
+    // Fit a bounding sphere around the complete venue, including narrow screens.
+    let layoutView=false, inside=false, transition=null;
+    function frameVenue(){
+      const aspect=innerWidth/innerHeight;
+      const reservedHeight=innerWidth<=600?260:40;
+      const usableFraction=Math.max(.35,(innerHeight-reservedHeight)/innerHeight);
+      const verticalFov=THREE.MathUtils.degToRad(camera.fov);
+      const effectiveFov=Math.min(verticalFov*usableFraction,2*Math.atan(Math.tan(verticalFov/2)*aspect));
+      const distance=26/Math.sin(effectiveFov/2)*1.04;
+      const direction=layoutView?new THREE.Vector3(0,1,.001):new THREE.Vector3(18,20,25).normalize();
+      controls.target.set(2,0,-6);
+      camera.position.copy(direction.multiplyScalar(distance).add(controls.target));
+      camera.far=Math.max(150,distance+80);camera.updateProjectionMatrix();
+      controls.maxDistance=Math.max(90,distance*1.5);controls.update();
+    }
+    function resetView(){if(inside){camera.position.set(8,6,-7);controls.target.set(8,.5,-18);controls.update();return;}layoutView=false;frameVenue();}
+    resetView();
+    const fill=new THREE.HemisphereLight('#fff8e8','#6b805b',2.4);scene.add(fill);
+    const sun=new THREE.DirectionalLight('#fff1d6',3);sun.position.set(-8,15,7);sun.castShadow=true;
+    sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-18,right:18,top:18,bottom:-18});sun.shadow.normalBias=.04;scene.add(sun);
+
+    const material=color=>new THREE.MeshStandardMaterial({color,roughness:.85});
+    const grass=material('#9aaa85'), stone=material('#e5d9c7'), wood=material('#b59a73');
+    const ivory=material('#fff8e9'), linen=material('#f5e8dc'), pink=material('#e6a4ac'),leaf=material('#667e53');
+    function mesh(geometry,mat,x,y,z,parent=scene){const m=new THREE.Mesh(geometry,mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;}
+    function box(w,h,d,mat,x,y,z,parent){return mesh(new THREE.BoxGeometry(w,h,d),mat,x,y,z,parent);}
+    function cylinder(r,h,mat,x,y,z,parent){return mesh(new THREE.CylinderGeometry(r,r,h,32),mat,x,y,z,parent);}
+    function ball(r,mat,x,y,z,parent){return mesh(new THREE.SphereGeometry(r,12,8),mat,x,y,z,parent);}
+
+    // Ground, aisle, and ceremony platform.
+    box(22,.4,24,grass,0,-.25,0);
+    box(2.3,.04,9,stone,0,-.025,-3.5);
+    box(6,.22,3.5,stone,0,.06,-8);
+    // A 6 × 6 reception dance floor inside the pavilion.
+    // Dimensions are scene units, treated as approximate meters for this prototype.
+    const danceFloor=new THREE.Group();danceFloor.name='Dance floor';danceFloor.position.set(8,.12,-18);scene.add(danceFloor);
+    box(6.25,.12,6.25,wood,0,0,0,danceFloor);
+    const floorA=material('#ead6b8'),floorB=material('#e1caa8');
+    for(let x=0;x<6;x++)for(let z=0;z<6;z++)box(.99,.025,.99,(x+z)%2?floorA:floorB,x-2.5,.073,z-2.5,danceFloor);
+    // Connected glass-and-ivory pavilion, offset behind the ceremony garden.
+    const pavilion=new THREE.Group();pavilion.position.set(8,0,-18);scene.add(pavilion);
+    box(14,.35,12,grass,8,-.25,-18);
+    box(11,.22,10,stone,0,0,0,pavilion);
+    const glass=new THREE.MeshStandardMaterial({color:'#e8cda1',transparent:true,opacity:.18,roughness:.18,metalness:.1,side:THREE.DoubleSide,depthWrite:false});
+    const shell=new THREE.Group();pavilion.add(shell);const facade=new THREE.Group();pavilion.add(facade);
+    for(const x of [-5,5]){
+      const pane=box(.035,3.8,9.5,glass,x,2.1,0,shell);pane.castShadow=false;
+      for(const z of [-4.8,-2.4,0,2.4,4.8])box(.12,4.1,.12,ivory,x,2.1,z,shell);
+      box(.14,.14,9.8,ivory,x,4.15,0,shell);
+    }
+    const rear=box(10,3.8,.035,glass,0,2.1,-4.8,shell);rear.castShadow=false;
+    for(const x of [-5,-2.5,0,2.5,5])box(.12,4.1,.12,ivory,x,2.1,-4.8,shell);
+    // Open doorway centered on the garden-facing facade.
+    for(const x of [-3.25,3.25]){const pane=box(3.5,3.8,.035,glass,x,2.1,4.8,facade);pane.castShadow=false;}
+    for(const x of [-5,-1.5,1.5,5])box(.14,4.1,.14,ivory,x,2.1,4.8,facade);
+    box(10.2,.2,.18,ivory,0,4.15,4.8,facade);
+    const roof=new THREE.Group();pavilion.add(roof);
+    for(const side of [-1,1]){const panel=box(5.7,.12,10.2,ivory,side*2.55,4.85,0,roof);panel.rotation.z=-side*.26;}
+    box(.16,.16,10.3,wood,0,5.58,0,roof);
+    const warm=new THREE.MeshStandardMaterial({color:'#ffe5a8',emissive:'#ffbc65',emissiveIntensity:1.2});
+    for(const x of [-3.5,3.5])for(const z of [-3,3]){cylinder(.025,.6,wood,x,3.6,z,pavilion);ball(.2,warm,x,3.2,z,pavilion);}
+    const receptionLight=new THREE.PointLight('#ffd291',8,17,1.3);receptionLight.position.set(8,3.4,-18);scene.add(receptionLight);
+    // Path curves around the right of the ceremony rather than crossing the arch.
+    box(2,.04,8,stone,7,-.015,-9);
+    box(3,.04,2,stone,7.5,-.01,-12.5);
+    box(3,.12,1,stone,8,.02,-12.8);
+    // Entrance plaque doubles as an obvious raycast target.
+    const plaqueCanvas=document.createElement('canvas');plaqueCanvas.width=768;plaqueCanvas.height=128;
+    const ctx=plaqueCanvas.getContext('2d');ctx.fillStyle='#fff8e9';ctx.fillRect(0,0,768,128);ctx.fillStyle='#6a604d';ctx.font='38px Georgia';ctx.textAlign='center';ctx.fillText('THE RECEPTION  ·  ENTER →',384,80);
+    const plaque=mesh(new THREE.PlaneGeometry(4.5,.75),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(plaqueCanvas),side:THREE.DoubleSide}),0,3.55,4.91,pavilion);
+    const entrance=box(3,3.3,.2,new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false}),0,1.8,4.95,pavilion);entrance.castShadow=false;
+    // Arch made from two posts and a curved tube.
+    const arch=new THREE.Group();arch.position.set(0,.17,-8.5);scene.add(arch);
+    for(const x of [-1.8,1.8])cylinder(.09,2.7,ivory,x,1.35,0,arch);
+    const curve=new THREE.EllipseCurve(0,2.7,1.8,1.4,0,Math.PI,false,0);
+    const archPath=new THREE.CatmullRomCurve3(curve.getPoints(40).map(p=>new THREE.Vector3(p.x,p.y,0)));
+    mesh(new THREE.TubeGeometry(archPath,40,.09,8,false),ivory,0,0,0,arch);
+    for(let i=0;i<19;i++){const a=i/18*Math.PI;ball(.19,i%3===0?ivory:pink,1.8*Math.cos(a),2.7+1.4*Math.sin(a),.02,arch);ball(.15,leaf,1.9*Math.cos(a),2.7+1.45*Math.sin(a),-.13,arch);}
+
+    function flowers(x,y,z,parent){cylinder(.14,.3,ivory,x,y+.15,z,parent);for(let i=0;i<7;i++){const a=i*Math.PI*2/7;ball(.14,i%3===0?ivory:pink,x+Math.cos(a)*.22,y+.4+(i%2)*.08,z+Math.sin(a)*.22,parent);}}
+    function chair(x,z,rotation,parent=scene){const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=rotation;parent.add(g);box(.55,.09,.55,ivory,0,.52,0,g);box(.55,.52,.07,ivory,0,.83,-.25,g);for(const dx of [-.21,.21])for(const dz of [-.21,.21])box(.055,.5,.055,wood,dx,.25,dz,g);}
+    // Ceremony chairs face toward the arch (negative Z).
+    for(const side of [-1,1])for(let row=0;row<3;row++)for(let col=0;col<3;col++)chair(side*(1.8+col*.85),-5.7+row*1.1,Math.PI);
+    // Each reception table is a group: furniture and flowers move together.
+    for(const x of [-6,6])for(const z of [1,6]){
+      const table=new THREE.Group();table.position.set(x,0,z);scene.add(table);
+      cylinder(.15,1,wood,0,.5,0,table);cylinder(1.18,.14,linen,0,1.03,0,table);
+      flowers(0,1.1,0,table);
+      for(let i=0;i<6;i++){const a=i*Math.PI/3;chair(Math.sin(a)*1.65,Math.cos(a)*1.65,a+Math.PI,table);}
+    }
+    // Stylized garden borders, trees, and aisle flowers.
+    for(const x of [-9.7,9.7]){
+      box(.8,.8,22,leaf,x,.2,0);
+      for(const z of [-9,-3,4,9]){cylinder(.12,1.6,wood,x,1,z);ball(.85,leaf,x,2.2,z);ball(.62,grass,x+.3,2.6,z);}
+    }
+    for(const z of [-6,-3,0])for(const x of [-1.45,1.45])flowers(x,0,z);
+    flowers(0,0,5);
+    // String lights stretch over the garden gathering area.
+    const bulbs=[];
+    for(const z of [0,7]){
+      for(const x of [-9,9])cylinder(.06,4.8,wood,x,2.4,z);
+      const points=[];
+      for(let i=0;i<=24;i++){const x=-9+i*.75;const y=4.8-.7*(1-(x/9)**2);points.push(new THREE.Vector3(x,y,z));if(i%2===0){const bulb=ball(.07,new THREE.MeshStandardMaterial({color:'#fff1bd',emissive:'#ffcb71',emissiveIntensity:.5}),x,y-.12,z);bulbs.push(bulb);}}
+      scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),new THREE.LineBasicMaterial({color:'#756d58'})));
+    }
+    const glow=new THREE.PointLight('#ffd69b',0,22,1.5);glow.position.set(0,4,4);scene.add(glow);
+    document.querySelector('#linen').addEventListener('input',e=>linen.color.set(e.target.value));
+    document.querySelector('#flowers').addEventListener('input',e=>pink.color.set(e.target.value));
+    let evening=false;
+    document.querySelector('#light').addEventListener('click',e=>{evening=!evening;scene.background.set(evening?'#333e50':'#e7e5dd');fill.intensity=evening?.85:2.4;sun.intensity=evening?.45:3;glow.intensity=evening?18:0;bulbs.forEach(b=>b.material.emissiveIntensity=evening?4:.5);e.target.textContent=evening?'Daylight lighting':'Evening lighting';});
+    document.querySelector('#reset').addEventListener('click',resetView);
+    document.querySelector('#layout').addEventListener('click',()=>{if(!inside){layoutView=true;frameVenue();}});
+    function resize(){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(!transition){if(inside)resetView();else frameVenue();}}
+    addEventListener('resize',resize);resize();
+    const status=document.querySelector('#status');
+    function navigate(toInside){
+      if(transition||inside===toInside)return;
+      inside=toInside;controls.enabled=false;
+      controls.minDistance=inside?2:6;controls.maxDistance=inside?22:150;
+      controls.enablePan=!inside;controls.maxPolarAngle=inside?Math.PI*.56:Math.PI/2-.06;
+      roof.visible=!inside;facade.visible=!inside;plaque.visible=!inside;
+      document.querySelector('#enter').hidden=inside;document.querySelector('#back').hidden=!inside;
+      document.querySelector('#layout').disabled=inside;
+      document.querySelector('#description').textContent=inside?'Warm lights, a wooden dance floor, and a celebration waiting to begin.':'Say your vows in the garden. Celebrate in the glass pavilion.';
+      const startPosition=camera.position.clone(),startTarget=controls.target.clone();
+      let endPosition,endTarget;
+      if(inside){endPosition=new THREE.Vector3(8,6,-7);endTarget=new THREE.Vector3(8,.5,-18);}
+      else{frameVenue();endPosition=camera.position.clone();endTarget=controls.target.clone();camera.position.copy(startPosition);controls.target.copy(startTarget);}
+      transition={start:performance.now(),startPosition,startTarget,endPosition,endTarget};
+      status.textContent=inside?'Reception pavilion · Dance floor ready for future guests.':'Garden ceremony · Follow the path to the reception pavilion.';
+    }
+    document.querySelector('#enter').addEventListener('click',()=>navigate(true));
+    document.querySelector('#back').addEventListener('click',()=>navigate(false));
+    const raycaster=new THREE.Raycaster(),pointer=new THREE.Vector2();let pointerStart=null;
+    function hitEntrance(event){const rect=renderer.domElement.getBoundingClientRect();pointer.set((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1);raycaster.setFromCamera(pointer,camera);return raycaster.intersectObjects([entrance,plaque]).length>0;}
+    renderer.domElement.addEventListener('pointerdown',e=>{pointerStart=[e.clientX,e.clientY];});
+    renderer.domElement.addEventListener('pointerup',e=>{if(e.button===0&&!inside&&pointerStart&&Math.hypot(e.clientX-pointerStart[0],e.clientY-pointerStart[1])<5&&hitEntrance(e))navigate(true);pointerStart=null;});
+    renderer.domElement.addEventListener('pointermove',e=>{renderer.domElement.style.cursor=!inside&&!transition&&hitEntrance(e)?'pointer':'grab';});
+    renderer.setAnimationLoop(()=>{
+      if(transition){const t=Math.min(1,(performance.now()-transition.start)/1600),ease=t*t*(3-2*t);camera.position.lerpVectors(transition.startPosition,transition.endPosition,ease);controls.target.lerpVectors(transition.startTarget,transition.endTarget,ease);if(t===1){transition=null;controls.enabled=true;}}
+      controls.update();renderer.render(scene,camera);
+    });
+    document.querySelector('#status').textContent='Garden ceremony · Discover the reception pavilion behind the arch.';
+  </script>
+  <script>addEventListener('error',()=>{document.querySelector('#status').textContent='The scene could not load. Check your internet connection and browser console.';});</script>
+</body>
+</html>

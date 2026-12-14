@@ -1,0 +1,42 @@
+{
+  "title": "Tullynakill Church - Newtownards [HQ]",
+  "creator": "Christopher Kerr (https://superspl.at/user/the-cyber-captain)",
+  "sourceUrl": "https://superspl.at/scene/98a692d5",
+  "license": "CC BY 4.0",
+  "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
+  "sourceArchive": {
+    "filename": "Tullynakill Church - Newtownards [HQ].zip",
+    "bytes": 216288693,
+    "sha256": "c7890ad1df913a0bf1e7ef60ccaa858507fc48ae164a804027c0754b4bd20865"
+  },
+  "sourceLodCounts": [
+    3999352,
+    1999676,
+    999838
+  ],
+  "selectedLod": 1,
+  "output": {
+    "path": "public/captures/tullynakill-church.spz",
+    "bytes": 50744805,
+    "sha256": "84b989a242038c2fe562020757ef3ccb056de39f936a2b926670d3995ae97fb1",
+    "version": 3,
+    "gaussians": 1999676,
+    "shBands": 3,
+    "fractionalBits": 12,
+    "flags": 1,
+    "decodedBytes": 129978956
+  },
+  "conversion": {
+    "tool": "@playcanvas/splat-transform",
+    "version": "3.13.1",
+    "changes": "Selected published source LOD 1; quantized SPZ v3 compression. No cropping or coordinate transforms.",
+    "lossless": false
+  },
+  "validation": {
+    "archiveUnchanged": true,
+    "gzipIntegrity": true,
+    "headerAndPayloadLength": true,
+    "decoderReadBack": true,
+    "nonfiniteValues": 0
+  }
+}

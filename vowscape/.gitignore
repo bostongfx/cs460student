@@ -1,0 +1,15 @@
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+.env*
+.DS_Store
+
+# Local capture binaries: retain license/provenance in Git; distribute assets separately.
+/public/captures/*.ply
+/public/captures/*.spz
+/public/captures/*.sog
+/public/captures/*.splat
+/public/captures/*.ksplat
+/public/captures/*.zip
