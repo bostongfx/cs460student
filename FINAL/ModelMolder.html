@@ -1,0 +1,3856 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Model Molder — Interactive 3D Sculpt &amp; Warp</title>
+
+  <style>
+    /* =========================================================================
+       TABLE OF CONTENTS (CSS)
+       1. Theme Variables & Base Reset
+       2. Viewport, Dropzone & Custom Hand Cursor
+       3. Top Title Card, Prompt Pill & Controls Guide
+       4. HUD Sidebar Panel, Inputs & Status Cards
+       5. Responsive Breakpoints
+       ========================================================================= */
+
+    /* ── 1. Theme Variables & Base Reset ─────────────────────────────────── */
+    :root {
+      --accent: #3b82f6;
+      --accent-dark: #1d4ed8;
+      --accent-glow: rgba(59, 130, 246, 0.35);
+      --danger: #e11d48;
+      --danger-dark: #9f1239;
+      --success: #10b981;
+      --warn: #f59e0b;
+      --ui-bg: rgba(12, 18, 34, 0.90);
+      --ui-border: rgba(255, 255, 255, 0.14);
+      --text-main: #f1f5f9;
+      --text-sub: #94a3b8;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #08111e;
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+      color: var(--text-main);
+      cursor: none;
+    }
+
+    /* ── 2. Viewport, Dropzone & Custom Hand Cursor ──────────────────────── */
+    #viewport-container {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      touch-action: none;
+    }
+
+    canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+    #drop-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: rgba(8, 17, 30, 0.85);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    #drop-overlay.active { display: flex; }
+
+    .drop-box {
+      border: 2.5px dashed var(--accent);
+      border-radius: 22px;
+      padding: 36px 52px;
+      text-align: center;
+      background: rgba(59, 130, 246, 0.12);
+      box-shadow: 0 0 40px var(--accent-glow);
+    }
+    .drop-box h2 { font-size: 1.4rem; margin-bottom: 6px; }
+    .drop-box p { font-size: 0.9rem; color: var(--text-sub); }
+
+    #hand-cursor {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 56px;
+      height: 56px;
+      pointer-events: none;
+      z-index: 99999;
+      transform: translate(-28%, -22%);
+      filter: drop-shadow(2px 5px 7px rgba(0, 0, 0, .55));
+      transition: transform .06s ease-out;
+    }
+    #hand-cursor.grabbing {
+      transform: translate(-44%, -44%) scale(.9);
+    }
+
+    /* ── 3. Top Title Card, Prompt Pill & Controls Guide ─────────────────── */
+    .title-card {
+      position: absolute;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      pointer-events: none;
+      text-align: center;
+      background: rgba(10, 18, 38, 0.72);
+      backdrop-filter: blur(12px);
+      border: 1.5px solid rgba(255, 255, 255, 0.14);
+      border-radius: 16px;
+      padding: 10px 26px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 22px var(--accent-glow);
+    }
+
+    .title-main {
+      font-size: 1.75rem;
+      font-weight: 900;
+      letter-spacing: 1.8px;
+      text-transform: uppercase;
+      background: linear-gradient(180deg, #ffffff 0%, #bfdbfe 55%, #60a5fa 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      filter: drop-shadow(0 2px 8px rgba(59, 130, 246, 0.35));
+      line-height: 1.15;
+    }
+
+    .title-sub {
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: var(--text-sub);
+      margin-top: 3px;
+    }
+
+    .prompt-pill {
+      position: absolute;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(10, 18, 38, 0.82);
+      backdrop-filter: blur(12px);
+      border: 1.5px solid rgba(255, 255, 255, 0.18);
+      border-radius: 50px;
+      padding: 9px 24px;
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      font-size: .86rem;
+      font-weight: 800;
+      color: var(--text-main);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55), 0 0 18px var(--accent-glow);
+      z-index: 10;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    .prompt-pill .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--success);
+      box-shadow: 0 0 10px var(--success);
+      animation: pulse 1.6s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.4); opacity: .6; }
+    }
+
+    .controls-guide {
+      position: absolute;
+      bottom: 20px;
+      left: 20px;
+      z-index: 5;
+      background: rgba(10, 18, 38, 0.72);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 13px;
+      padding: 11px 15px;
+      font-size: .73rem;
+      color: var(--text-sub);
+      pointer-events: none;
+      line-height: 1.75;
+    }
+    .controls-guide span { color: #fff; font-weight: 700; }
+    .controls-guide kbd {
+      background: rgba(255, 255, 255, 0.16);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-family: monospace;
+      color: #93c5fd;
+      font-weight: 800;
+    }
+
+    /* ── 4. HUD Sidebar Panel, Inputs & Status Cards ─────────────────────── */
+    .btn-toggle-hud {
+      position: absolute;
+      top: 18px;
+      right: 18px;
+      z-index: 19;
+      background: var(--ui-bg);
+      border: 1.5px solid var(--ui-border);
+      border-radius: 50px;
+      padding: 9px 16px;
+      font-size: .84rem;
+      font-weight: 800;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, .5);
+      backdrop-filter: blur(12px);
+      transition: all .2s;
+    }
+    .btn-toggle-hud:hover { border-color: rgba(255, 255, 255, .32); }
+
+    .hud-panel {
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      width: 326px;
+      max-height: calc(100vh - 32px);
+      overflow-y: auto;
+      background: var(--ui-bg);
+      backdrop-filter: blur(18px);
+      border: 1.5px solid var(--ui-border);
+      border-radius: 18px;
+      padding: 16px;
+      box-shadow: 0 14px 40px rgba(0, 0, 0, .7), 0 0 22px var(--accent-glow);
+      z-index: 20;
+      transition: transform .32s cubic-bezier(.16, 1, .3, 1), opacity .28s;
+      cursor: auto;
+    }
+    .hud-panel::-webkit-scrollbar { width: 5px; }
+    .hud-panel::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .18); border-radius: 8px; }
+    .hud-panel.collapsed { transform: translateX(calc(100% + 28px)); opacity: 0; pointer-events: none; }
+
+    .hud-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 13px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid rgba(255, 255, 255, .1);
+    }
+    .hud-title { font-size: 1.05rem; font-weight: 800; display: flex; align-items: center; gap: 7px; letter-spacing: .3px; }
+
+    .btn-x {
+      background: rgba(255, 255, 255, .1);
+      border: none;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      color: #fff;
+      font-size: 1rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background .2s;
+    }
+    .btn-x:hover { background: rgba(255, 255, 255, .24); }
+
+    .sec-lbl {
+      font-size: .7rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1.1px;
+      color: var(--text-sub);
+      margin-bottom: 6px;
+    }
+    .hud-sec { margin-bottom: 14px; }
+
+    .mode-grp,
+    .brush-grp {
+      display: grid;
+      gap: 6px;
+      background: rgba(0, 0, 0, .28);
+      padding: 4px;
+      border-radius: 11px;
+      border: 1px solid rgba(255, 255, 255, .07);
+    }
+    .mode-grp { grid-template-columns: 1fr 1fr; }
+    .brush-grp { grid-template-columns: 1fr 1fr 1fr; gap: 5px; margin-top: 7px; }
+
+    .mode-btn {
+      background: transparent;
+      border: none;
+      border-radius: 8px;
+      padding: 7px 6px;
+      font-size: .76rem;
+      font-weight: 700;
+      color: #8b9bb8;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      transition: all .2s;
+    }
+    .mode-btn.active {
+      background: linear-gradient(135deg, var(--accent), var(--accent-dark));
+      color: #fff;
+      box-shadow: 0 3px 10px rgba(59, 130, 246, .4);
+    }
+
+    .ctrl-row { margin-bottom: 10px; }
+    .ctrl-hdr { display: flex; justify-content: space-between; font-size: .75rem; font-weight: 600; margin-bottom: 4px; color: #e2e8f0; }
+
+    input[type=range] {
+      -webkit-appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, .14);
+      outline: none;
+      cursor: pointer;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid #fff;
+      box-shadow: 0 0 7px rgba(59, 130, 246, .8);
+      cursor: pointer;
+    }
+
+    .preset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .btn-preset {
+      background: rgba(255, 255, 255, .06);
+      border: 1px solid rgba(255, 255, 255, .11);
+      border-radius: 9px;
+      padding: 7px 9px;
+      font-size: .74rem;
+      font-weight: 700;
+      color: #e2e8f0;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      transition: all .18s;
+    }
+    .btn-preset:hover { background: rgba(255, 255, 255, .15); transform: translateY(-1px); }
+    .btn-preset:active { transform: translateY(1px); }
+
+    .expr-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+    .btn-expr {
+      background: rgba(255, 255, 255, .05);
+      border: 1px solid rgba(255, 255, 255, .09);
+      border-radius: 7px;
+      padding: 5px 4px;
+      font-size: .71rem;
+      font-weight: 700;
+      color: #b0bedc;
+      cursor: pointer;
+      text-align: center;
+      transition: all .16s;
+    }
+    .btn-expr:hover,
+    .btn-expr.active { background: rgba(59, 130, 246, .3); border-color: var(--accent); color: #fff; }
+
+    .btn-main,
+    .btn-primary {
+      width: 100%;
+      border: none;
+      border-radius: 10px;
+      font-size: .85rem;
+      font-weight: 800;
+      color: #fff;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      transition: all .2s;
+    }
+    .btn-main {
+      background: linear-gradient(135deg, var(--danger), var(--danger-dark));
+      padding: 9px;
+      box-shadow: 0 4px 14px rgba(225, 29, 72, .35);
+    }
+    .btn-main:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(225, 29, 72, .5); }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #10b981, #047857);
+      padding: 10px;
+      box-shadow: 0 4px 14px rgba(16, 185, 129, .35);
+    }
+    .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(16, 185, 129, .5); }
+
+    .action-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .action-row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+
+    .btn-sub {
+      background: rgba(255, 255, 255, .07);
+      border: 1px solid rgba(255, 255, 255, .13);
+      border-radius: 9px;
+      padding: 7px 8px;
+      font-size: .74rem;
+      font-weight: 700;
+      color: #e2e8f0;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      transition: all .2s;
+    }
+    .btn-sub:hover { background: rgba(255, 255, 255, .16); }
+    .btn-sub:disabled { opacity: .4; cursor: not-allowed; }
+
+    .model-meta {
+      margin-top: 6px;
+      font-size: .72rem;
+      color: var(--text-sub);
+      background: rgba(0, 0, 0, .25);
+      border-radius: 8px;
+      padding: 6px 9px;
+      border: 1px solid rgba(255, 255, 255, .06);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .print-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 7px;
+      font-size: .75rem;
+      color: #e2e8f0;
+    }
+    .print-size-wrap { display: flex; align-items: center; gap: 5px; }
+    .print-input {
+      width: 66px;
+      background: rgba(0, 0, 0, .35);
+      border: 1px solid rgba(255, 255, 255, .2);
+      border-radius: 7px;
+      padding: 4px 7px;
+      color: #fff;
+      font-size: .78rem;
+      font-weight: 700;
+      text-align: right;
+      outline: none;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .print-input:focus { border-color: var(--accent); }
+
+    .print-status {
+      font-size: .71rem;
+      line-height: 1.45;
+      padding: 7px 9px;
+      border-radius: 8px;
+      margin-bottom: 8px;
+      background: rgba(16, 185, 129, .12);
+      border: 1px solid rgba(16, 185, 129, .3);
+      color: #a7f3d0;
+    }
+    .print-status.warn {
+      background: rgba(245, 158, 11, .12);
+      border-color: rgba(245, 158, 11, .35);
+      color: #fde68a;
+    }
+
+    #flash {
+      position: fixed;
+      inset: 0;
+      background: #fff;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 999999;
+      transition: opacity .4s ease-out;
+    }
+
+    /* ── 5. Responsive Breakpoints ───────────────────────────────────────── */
+    @media (max-width: 760px) {
+      .title-card { padding: 8px 18px; top: 12px; }
+      .title-main { font-size: 1.25rem; }
+      .title-sub { font-size: 0.62rem; letter-spacing: 1.2px; }
+      .controls-guide { display: none; }
+      .hud-panel { width: 286px; }
+      .prompt-pill { font-size: .78rem; padding: 8px 16px; }
+    }
+  </style>
+
+  <!-- Three.js Core, GLB/Draco Loaders & GLTF/GLB Exporter -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/fflate.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/FBXLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/MTLLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/DRACOLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
+</head>
+<body>
+
+  <!-- ═══ 3D Viewport & Drag-and-Drop Overlay ═══ -->
+  <div id="viewport-container"></div>
+
+  <div id="drop-overlay">
+    <div class="drop-box">
+      <h2>📦 Drop .GLB / .GLTF File</h2>
+      <p>Release to load your 3D model (.GLB, .GLTF, .FBX, .OBJ, .ZIP)</p>
+    </div>
+  </div>
+
+  <!-- ═══ Top Title Card ═══ -->
+  <header class="title-card">
+    <h1 class="title-main">Model Molder</h1>
+    <div class="title-sub">Interactive 3D Sculpt &amp; Print Studio</div>
+  </header>
+
+  <!-- ═══ Custom Sculpting Hand Cursor ═══ -->
+  <div id="hand-cursor">
+    <svg id="svg-open" viewBox="0 0 100 100" width="100%" height="100%">
+      <defs>
+        <radialGradient id="gg" cx="38%" cy="30%" r="65%">
+          <stop offset="0%" stop-color="#ffffff"/>
+          <stop offset="60%" stop-color="#eef2f8"/>
+          <stop offset="100%" stop-color="#c8d3e8"/>
+        </radialGradient>
+      </defs>
+      <path d="M20 74 Q40 86 70 75 Q74 84 56 92 Q28 92 16 83Z" fill="#2563eb" stroke="#0f172a" stroke-width="2.5"/>
+      <ellipse cx="45" cy="80" rx="24" ry="7" fill="#ffffff" stroke="#1e293b" stroke-width="2.8"/>
+      <path d="M26 71 C16 59 13 40 22 28 C26 22 35 24 38 33 L41 39 C40 26 43 14 50 13 C57 12 62 19 59 30 L58 37 C62 24 67 17 74 18 C81 19 82 28 78 40 L76 46 C82 37 89 33 94 38 C99 44 94 56 87 64 C75 77 55 79 34 76Z" fill="url(#gg)" stroke="#0f172a" stroke-width="3.5" stroke-linejoin="round"/>
+      <path d="M24 57 C10 54 5 40 12 34 C18 28 26 36 32 46Z" fill="url(#gg)" stroke="#0f172a" stroke-width="3.5" stroke-linejoin="round"/>
+      <line x1="42" y1="51" x2="40" y2="66" stroke="#334155" stroke-width="2.5" stroke-linecap="round"/>
+      <line x1="53" y1="50" x2="52" y2="66" stroke="#334155" stroke-width="2.5" stroke-linecap="round"/>
+      <line x1="64" y1="51" x2="64" y2="66" stroke="#334155" stroke-width="2.5" stroke-linecap="round"/>
+    </svg>
+    <svg id="svg-pinch" viewBox="0 0 100 100" width="100%" height="100%" style="display:none">
+      <path d="M20 74 Q40 86 70 75 Q74 84 56 92 Q28 92 16 83Z" fill="#2563eb" stroke="#0f172a" stroke-width="2.5"/>
+      <ellipse cx="45" cy="80" rx="24" ry="7" fill="#ffffff" stroke="#1e293b" stroke-width="2.8"/>
+      <path d="M30 72 C21 64 19 47 25 37 C31 27 42 31 46 42 C50 33 61 31 69 37 C77 43 79 52 75 63 C71 73 52 77 33 73Z" fill="url(#gg)" stroke="#0f172a" stroke-width="3.5" stroke-linejoin="round"/>
+      <path d="M24 55 C19 41 34 31 48 37 C59 43 56 58 46 62 C37 65 27 61 24 55Z" fill="url(#gg)" stroke="#0f172a" stroke-width="3.5"/>
+      <line x1="57" y1="45" x2="56" y2="59" stroke="#334155" stroke-width="2.5" stroke-linecap="round"/>
+      <line x1="66" y1="47" x2="66" y2="60" stroke="#334155" stroke-width="2.5" stroke-linecap="round"/>
+    </svg>
+  </div>
+
+  <!-- ═══ Bottom Prompt & Controls Guide ═══ -->
+  <div class="prompt-pill">
+    <span class="dot"></span>
+    <span id="prompt-txt">GRAB &amp; DRAG TO MOLD!</span>
+  </div>
+
+  <div class="controls-guide">
+    <div>🖐️ <span>Left Drag on Model:</span> Stretch &amp; Sculpt</div>
+    <div>🔄 <span>Right Drag / Empty Space:</span> Rotate Model</div>
+    <div>🔍 <span>Scroll:</span> Zoom &nbsp;•&nbsp; <span>Drop .GLB:</span> Import</div>
+    <div>⌨️ <kbd>R</kbd> Reset &nbsp; <kbd>E</kbd> Mode &nbsp; <kbd>Z</kbd> Undo &nbsp; <kbd>Space</kbd> Pin &nbsp; <kbd>M</kbd> Mute</div>
+  </div>
+
+  <!-- ═══ Collapsible Controls HUD ═══ -->
+  <button class="btn-toggle-hud" id="btn-open" style="display:none">⚙️ Controls</button>
+
+  <aside class="hud-panel" id="hud">
+    <div class="hud-hdr">
+      <div class="hud-title">🧊 Controls &amp; Export</div>
+      <button class="btn-x" id="btn-close" title="Collapse panel">✕</button>
+    </div>
+
+    <!-- Model Source -->
+    <div class="hud-sec">
+      <div class="sec-lbl">3D Model</div>
+      <input type="file" id="glb-input" accept=".glb,.gltf,.fbx,.obj,.mtl,.bin,.zip,.png,.jpg,.jpeg,.webp" multiple style="display:none">
+      <div class="action-row">
+        <button class="btn-sub" id="btn-upload-glb" title="Upload .GLB, .GLTF, .FBX, .OBJ, or .ZIP">📂 Upload 3D Model</button>
+        <button class="btn-sub" id="btn-default-model">🐱 Default Cat</button>
+      </div>
+      <div class="model-meta" id="model-info">Active: Default Cat Model</div>
+    </div>
+
+    <!-- Model Options (Optimize, Import Scale, Float & 3D Stereo Modes) -->
+    <div class="hud-sec">
+      <div class="sec-lbl">Model Options</div>
+      <div class="action-row">
+        <button class="btn-sub" id="btn-optimize" title="Reduce polycount for smoother performance">⚡ Optimize</button>
+        <button class="btn-sub" id="btn-float" title="Toggle idle floating motion">🌊 Float: ON</button>
+      </div>
+      <!-- Import Scale & Auto-Optimize setting -->
+      <div class="ctrl-row" style="margin-top:8px">
+        <div class="ctrl-hdr"><span>Import Scale (Auto-Optimize &lt; 1.0)</span><span id="v-import-scale">1.00x</span></div>
+        <input type="range" id="s-import-scale" min="0.25" max="1.00" step="0.05" value="1.00">
+      </div>
+      <!-- Stereoscopic 3D Mode: Anaglyph 3D -->
+      <div class="action-row" style="margin-top:8px">
+        <button class="btn-sub" id="btn-anaglyph" title="Toggle Anaglyph 3D stereoscopic rendering">👓 Anaglyph 3D: OFF</button>
+      </div>
+      <div id="stereo-depth-opts" style="display:none; margin-top:6px;">
+        <div class="ctrl-row">
+          <div class="ctrl-hdr"><span>3D Depth (Eye Sep)</span><span id="v-eye-sep">0.06</span></div>
+          <input type="range" id="s-eye-sep" min="0.01" max="1.50" step="0.01" value="0.06">
+        </div>
+        <div class="ctrl-row" style="margin-top:6px;">
+          <div class="ctrl-hdr"><span>Convergence (Pop-Out)</span><span id="v-convergence">0.35</span></div>
+          <input type="range" id="s-convergence" min="-1.00" max="1.50" step="0.05" value="0.35">
+        </div>
+        <div class="ctrl-row" style="margin-top:6px;">
+          <div class="ctrl-hdr"><span>Crosstalk Reduction</span><span id="v-crosstalk">0.15</span></div>
+          <input type="range" id="s-crosstalk" min="0.00" max="0.50" step="0.01" value="0.15">
+        </div>
+      </div>
+      <div id="anaglyph-opts" style="display:none; margin-top:6px;">
+        <div class="action-row">
+          <select id="anaglyph-matrix" class="btn-sub" style="flex:1; text-align:left; padding:4px 6px;" title="Select Anaglyph shader matrix">
+            <option value="dubois">Dubois (Recommended)</option>
+            <option value="half-color">Optimized Half-Color</option>
+            <option value="standard">Standard Color</option>
+          </select>
+        </div>
+        <div class="action-row" style="margin-top:6px;">
+          <select id="anaglyph-colors" class="btn-sub" style="flex:1.2; text-align:left; padding:4px 6px;" title="Select Anaglyph 3D color filter pair">
+            <option value="red-cyan">Red / Cyan (Default)</option>
+            <option value="red-blue">Red / Blue</option>
+            <option value="green-magenta">Green / Magenta</option>
+            <option value="amber-blue">Amber / Blue</option>
+          </select>
+          <button class="btn-sub" id="btn-anaglyph-swap" style="flex:1;" title="Swap Left and Right eye colors">⇄ L/R: Red|Cyan</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Interaction Mode & Brush -->
+    <div class="hud-sec">
+      <div class="sec-lbl">Molding Mode &amp; Brush</div>
+      <div class="mode-grp">
+        <button class="mode-btn active" id="m-elastic">🎈 Elastic Boing</button>
+        <button class="mode-btn" id="m-sculpt">🗿 Clay Sculpt</button>
+      </div>
+      <div class="brush-grp">
+        <button class="mode-btn active" id="b-grab" title="Grab &amp; Stretch">✋ Grab</button>
+        <button class="mode-btn" id="b-inflate" title="Drag up to inflate, down (or Shift) to indent">🫧 Inflate</button>
+        <button class="mode-btn" id="b-smooth" title="Smooth surface vertices">🧈 Smooth</button>
+        <button class="mode-btn" id="b-pokeball" title="Left-click to shoot a bouncy ball at the model">🎾 Poke Ball</button>
+      </div>
+    </div>
+
+    <!-- Reset, Undo & Subdivision -->
+    <div class="hud-sec">
+      <button class="btn-main" id="btn-reset">↺ Reset Model (R)</button>
+      <div class="action-row" style="margin-top:6px">
+        <button class="btn-sub" id="btn-undo" disabled title="Undo last sculpt (Z)">↩ Undo (Z)</button>
+        <button class="btn-sub" id="btn-subdivide" title="Increase mesh detail (4x triangles)">➕ Subdivide</button>
+      </div>
+    </div>
+
+    <!-- Physics & Brush Sliders -->
+    <div class="hud-sec">
+      <div class="sec-lbl">Warp Physics</div>
+      <div class="ctrl-row">
+        <div class="ctrl-hdr"><span>Brush Radius</span><span id="v-radius">1.4</span></div>
+        <input type="range" id="s-radius" min="0.4" max="2.8" step="0.1" value="1.4">
+      </div>
+      <div class="ctrl-row">
+        <div class="ctrl-hdr"><span>Bounciness</span><span id="v-bounce">8.0</span></div>
+        <input type="range" id="s-bounce" min="3" max="18" step="0.5" value="8">
+      </div>
+      <div class="ctrl-row">
+        <div class="ctrl-hdr"><span>Damping</span><span id="v-damp">0.86</span></div>
+        <input type="range" id="s-damp" min="0.70" max="0.96" step="0.01" value="0.86">
+      </div>
+      <div class="action-row" style="margin-top:8px">
+        <button class="btn-sub" id="btn-pin" title="Lock current shape as Elastic Boing home pose (Space)">📌 Pin (Space)</button>
+        <button class="btn-sub" id="btn-unpin" title="Restore original unedited home pose">🧹 Unpin</button>
+      </div>
+      <div class="action-row" style="margin-top:6px">
+        <button class="btn-sub" id="btn-melt" title="Toggle gravity melt &amp; floor puddle">🫠 Melt: OFF</button>
+      </div>
+    </div>
+
+    <!-- Warp Presets -->
+    <div class="hud-sec">
+      <div class="sec-lbl">Warp Presets</div>
+      <div class="preset-grid">
+        <button class="btn-preset" id="p-normal">✨ Normal</button>
+        <button class="btn-preset" id="p-chubby">🫧 Chubby</button>
+        <button class="btn-preset" id="p-bigears">🐰 Tall Top</button>
+        <button class="btn-preset" id="p-chin">🗿 Big Chin</button>
+        <button class="btn-preset" id="p-flat">🥞 Pancake</button>
+        <button class="btn-preset" id="p-tall">🔺 Conehead</button>
+        <button class="btn-preset" id="p-wide">📺 Ultra Wide</button>
+        <button class="btn-preset" id="p-derp">🌀 Wavy Warp</button>
+      </div>
+    </div>
+
+    <!-- Expressions (shown only for the default procedural cat model) -->
+    <div class="hud-sec" id="expr-sec">
+      <div class="sec-lbl">Face Expressions</div>
+      <div class="expr-grid">
+        <button class="btn-expr active" data-expr="happy">😊 Happy</button>
+        <button class="btn-expr" data-expr="shocked">😲 Shocked</button>
+        <button class="btn-expr" data-expr="wink">😉 Wink</button>
+        <button class="btn-expr" data-expr="sleepy">😪 Sleepy</button>
+        <button class="btn-expr" data-expr="crying">😢 Crying</button>
+        <button class="btn-expr" data-expr="love">🥰 Love</button>
+      </div>
+    </div>
+
+    <!-- Save & 3D Printing -->
+    <div class="hud-sec">
+      <div class="sec-lbl">Save &amp; 3D Printing</div>
+      <div class="print-row">
+        <span>Target Print Size</span>
+        <div class="print-size-wrap">
+          <input type="number" id="print-size-mm" class="print-input" value="80" min="10" max="400" step="5">
+          <span>mm</span>
+          <button class="btn-sub" id="btn-check-print" style="padding:4px 8px;font-size:.71rem">🔍 Check</button>
+        </div>
+      </div>
+      <div class="print-status" id="print-status">Checking mesh printability...</div>
+      <button class="btn-primary" id="btn-export-stl">🖨️ Export .STL (3D Print)</button>
+      <div class="action-row" style="margin-top:6px">
+        <button class="btn-sub" id="btn-export-glb">💾 Save .GLB</button>
+        <button class="btn-sub" id="btn-snap">📸 Snapshot</button>
+      </div>
+    </div>
+
+    <!-- Scene & Audio -->
+    <div class="hud-sec" style="margin-bottom:4px">
+      <div class="sec-lbl">Scene &amp; Audio</div>
+      <div class="action-row-3">
+        <button class="btn-sub" id="btn-theme">🎨 Navy</button>
+        <button class="btn-sub" id="btn-audio">🔊 Sound</button>
+        <button class="btn-sub" id="btn-spin">🔄 Spin</button>
+      </div>
+      <div class="action-row" style="margin-top:6px">
+        <button class="btn-sub" id="btn-clay" title="Toggle hand-sculpted modeling clay surface">🏺 Clay Filter: OFF</button>
+      </div>
+    </div>
+  </aside>
+
+  <div id="flash"></div>
+
+  <script>
+    /* =========================================================================
+       TABLE OF CONTENTS (JAVASCRIPT)
+       1.  Audio Engine (SFX)
+       2.  Procedural Face Texture (CatFace)
+       3.  Three.js Scene, Camera, Lighting & Background
+       4.  Model Container & Default Cat Geometry
+       5.  GLB / GLTF Upload, Baking & Normalization
+       6.  Shared Geometry Helpers, Undo History, Subdivision & Optimization
+       7.  3D Print Readiness, Mesh Repair & Binary STL Export
+       8.  Interaction State & Pointer Input Handlers
+       9.  Sculpting Brushes (Grab, Inflate, Smooth)
+       10. Elastic Spring Physics Simulation
+       11. Model Reset & Warp Presets
+       12. HUD Controls & Export Wiring
+       13. Initialization & Render Loop
+       ========================================================================= */
+
+    /* ── 1. Audio Engine (SFX) ───────────────────────────────────────────── */
+    const SFX = {
+      enabled: true,
+      ctx: null,
+
+      _init() {
+        if (!this.ctx) {
+          this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      },
+
+      _osc(type, freq, gainVal, duration, freqEnd) {
+        if (!this.enabled) return;
+        this._init();
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, t);
+        if (freqEnd) {
+          osc.frequency.exponentialRampToValueAtTime(freqEnd, t + duration * 0.8);
+        }
+
+        gain.gain.setValueAtTime(gainVal, t);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + duration);
+      },
+
+      grab()     { this._osc('triangle', 340, 0.22, 0.09, 580); },
+      stretch(d) { this._osc('sawtooth', 220 + Math.min(d * 150, 400), 0.08, 0.07); },
+      pop()      { this._osc('sine', 420, 0.14, 0.16, 520); },
+
+      boing() {
+        if (!this.enabled) return;
+        this._init();
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const mod = this.ctx.createOscillator();
+        const modGain = this.ctx.createGain();
+        const ampGain = this.ctx.createGain();
+
+        mod.frequency.setValueAtTime(20, t);
+        modGain.gain.setValueAtTime(80, t);
+        modGain.gain.exponentialRampToValueAtTime(1, t + 0.6);
+
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(200, t);
+        osc.frequency.exponentialRampToValueAtTime(480, t + 0.1);
+        osc.frequency.exponentialRampToValueAtTime(270, t + 0.65);
+
+        ampGain.gain.setValueAtTime(0.4, t);
+        ampGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.68);
+
+        mod.connect(modGain);
+        modGain.connect(osc.frequency);
+        osc.connect(ampGain);
+        ampGain.connect(this.ctx.destination);
+
+        mod.start(t);
+        osc.start(t);
+        mod.stop(t + 0.7);
+        osc.stop(t + 0.7);
+      },
+
+      chime() {
+        if (!this.enabled) return;
+        this._init();
+        [523, 659, 784, 1046].forEach((freq, i) => {
+          this._osc('triangle', freq, 0.18, 0.28 + i * 0.04);
+        });
+      }
+    };
+
+    /* ── 2. Procedural Face Texture (CatFace) ────────────────────────────── */
+    /**
+     * Generates and animates the 1024x1024 2D canvas texture mapped onto the
+     * front of the default cat head, including blinking, expressions, and a
+     * rotated-"3" (ω) cat mouth.
+     */
+    class CatFace {
+      constructor() {
+        this.c = document.createElement('canvas');
+        this.c.width = 1024;
+        this.c.height = 1024;
+        this.cx = this.c.getContext('2d');
+
+        this.expr = 'happy';
+        this.blinkT = 0;
+        this.blinkActive = false;
+        this.mouthOpen = 0;
+
+        this.tex = new THREE.CanvasTexture(this.c);
+        this.tex.generateMipmaps = true;
+        this.tex.minFilter = THREE.LinearMipmapLinearFilter;
+        this.tex.magFilter = THREE.LinearFilter;
+        this.tex.anisotropy = 16;
+
+        this.draw();
+        this._scheduleBlink();
+      }
+
+      _scheduleBlink() {
+        setTimeout(() => {
+          this._blink();
+          this._scheduleBlink();
+        }, 2400 + Math.random() * 3600);
+      }
+
+      _blink() {
+        if (this.expr === 'sleepy' || !isDefaultModel) return;
+        this.blinkActive = true;
+        let startTs = null;
+        const duration = 160;
+
+        const step = (ts) => {
+          if (!startTs) startTs = ts;
+          const progress = (ts - startTs) / duration;
+          this.blinkT = progress < 0.5 ? progress * 2 : (1 - progress) * 2;
+          this.draw();
+
+          if (progress < 1) {
+            requestAnimationFrame(step);
+          } else {
+            this.blinkT = 0;
+            this.blinkActive = false;
+            this.draw();
+          }
+        };
+        requestAnimationFrame(step);
+      }
+
+      draw() {
+        const g = this.cx;
+        const W = this.c.width;
+        const H = this.c.height;
+        const cx = W * 0.5;
+        const cy = H * 0.54;
+
+        // Base white fur fill
+        g.fillStyle = '#ffffff';
+        g.fillRect(0, 0, W, H);
+
+        // Soft pink oval blush cheeks
+        [cx - 310, cx + 310].forEach(bx => {
+          g.save();
+          g.translate(bx, cy + 60);
+          g.scale(1.6, 1);
+          g.beginPath();
+          g.arc(0, 0, 95, 0, Math.PI * 2);
+          g.fillStyle = 'rgba(235, 140, 155, 0.45)';
+          g.fill();
+          g.restore();
+        });
+
+        const eyeLX = cx - 200;
+        const eyeRX = cx + 200;
+        const eyeY = cy - 140;
+
+        // Eyebrows
+        this._drawBrow(g, eyeLX, eyeY - 85, false);
+        this._drawBrow(g, eyeRX, eyeY - 85, this.expr === 'shocked');
+
+        // Eyes
+        const closeLeft = (this.expr === 'wink');
+        const sleepy    = (this.expr === 'sleepy');
+        const shocked   = (this.expr === 'shocked');
+        const love      = (this.expr === 'love');
+        const crying    = (this.expr === 'crying');
+
+        this._drawEye(g, eyeLX, eyeY, closeLeft, sleepy, shocked, love);
+        this._drawEye(g, eyeRX, eyeY, false,     sleepy, shocked, love);
+
+        // Tears when crying
+        if (crying) {
+          g.fillStyle = '#74d4f5';
+          [eyeLX, eyeRX].forEach(ex => {
+            g.beginPath();
+            g.moveTo(ex - 15, eyeY + 45);
+            g.bezierCurveTo(ex - 28, eyeY + 140, ex - 10, eyeY + 220, ex - 18, eyeY + 300);
+            g.lineTo(ex + 12, eyeY + 300);
+            g.bezierCurveTo(ex + 20, eyeY + 220, ex + 5, eyeY + 140, ex + 15, eyeY + 45);
+            g.closePath();
+            g.fill();
+          });
+        }
+
+        // Rotated-"3" (ω) cat mouth
+        const open = this.mouthOpen + (shocked ? 0.9 : 0);
+        this._drawMouth(g, cx, cy + 120, Math.min(open, 1.0));
+
+        this.tex.needsUpdate = true;
+      }
+
+      _drawBrow(g, x, y, raised) {
+        const lift = raised ? -30 : 0;
+        g.save();
+        g.translate(x, y + lift);
+        g.beginPath();
+        const bw = 130;
+        const bh = 26;
+        if (g.roundRect) g.roundRect(-bw / 2, -bh / 2, bw, bh, 8);
+        else g.rect(-bw / 2, -bh / 2, bw, bh);
+        g.fillStyle = '#111118';
+        g.fill();
+        g.restore();
+      }
+
+      _drawEye(g, x, y, closed, sleepy, shocked, love) {
+        const blink = this.blinkT;
+
+        if (closed || blink > 0.9) {
+          g.strokeStyle = '#111118';
+          g.lineWidth = 14;
+          g.lineCap = 'round';
+          g.beginPath();
+          g.arc(x, y + 10, 44, Math.PI * 1.15, Math.PI * 1.85);
+          g.stroke();
+          return;
+        }
+
+        if (sleepy) {
+          g.strokeStyle = '#111118';
+          g.lineWidth = 12;
+          g.lineCap = 'round';
+          g.beginPath();
+          g.arc(x, y + 10, 44, Math.PI * 1.1, Math.PI * 1.9);
+          g.stroke();
+
+          g.fillStyle = '#111118';
+          g.beginPath();
+          g.arc(x, y + 18, 22, 0, Math.PI * 2);
+          g.fill();
+          return;
+        }
+
+        if (love) {
+          g.fillStyle = '#e8204a';
+          this._heart(g, x, y, 46);
+          return;
+        }
+
+        if (shocked) {
+          g.fillStyle = '#111118';
+          g.beginPath();
+          g.arc(x, y, 62, 0, Math.PI * 2);
+          g.fill();
+          g.fillStyle = '#ffffff';
+          g.beginPath();
+          g.arc(x - 10, y - 12, 14, 0, Math.PI * 2);
+          g.fill();
+          return;
+        }
+
+        const eyeR = 46 * (1 - blink * 0.88);
+        g.fillStyle = '#111118';
+        g.beginPath();
+        g.ellipse(x, y, 46, eyeR, 0, 0, Math.PI * 2);
+        g.fill();
+      }
+
+      _heart(g, x, y, size) {
+        g.beginPath();
+        g.moveTo(x, y + size * 0.3);
+        g.bezierCurveTo(x, y - size * 0.35, x - size, y - size * 0.35, x - size, y + size * 0.1);
+        g.bezierCurveTo(x - size, y + size * 0.58, x, y + size * 0.9, x, y + size);
+        g.bezierCurveTo(x, y + size * 0.9, x + size, y + size * 0.58, x + size, y + size * 0.1);
+        g.bezierCurveTo(x + size, y - size * 0.35, x, y - size * 0.35, x, y + size * 0.3);
+        g.fill();
+      }
+
+      _drawMouth(g, cx, cy, open) {
+        g.strokeStyle = '#111118';
+        g.lineWidth = 15;
+        g.lineCap = 'round';
+        g.lineJoin = 'round';
+
+        const lobeR = 64;
+        const baseY = cy - 12;
+
+        if (open > 0.2) {
+          // Open mouth cavity + tongue tucked beneath the rotated-"3" upper lip
+          const mw = 74 + open * 46;
+          const mh = 36 + open * 80;
+
+          g.fillStyle = '#580818';
+          g.beginPath();
+          g.ellipse(cx, baseY + 26 + mh * 0.22, mw, mh * 0.72, 0, 0, Math.PI);
+          g.fill();
+
+          g.fillStyle = '#e8607a';
+          g.beginPath();
+          g.ellipse(cx, baseY + 26 + mh * 0.54, mw * 0.58, mh * 0.40, 0, 0, Math.PI);
+          g.fill();
+
+          g.beginPath();
+          g.arc(cx - lobeR, baseY, lobeR, Math.PI * 0.88, 0, true);
+          g.arc(cx + lobeR, baseY, lobeR, Math.PI, Math.PI * 0.12, true);
+          g.stroke();
+
+          g.beginPath();
+          g.ellipse(cx, baseY + 26 + mh * 0.22, mw, mh * 0.72, 0, Math.PI * 0.08, Math.PI * 0.92);
+          g.stroke();
+        } else {
+          // Continuous double-U curve shaped like a rotated "3" (ω)
+          g.beginPath();
+          g.arc(cx - lobeR, baseY, lobeR, Math.PI * 0.88, 0, true);
+          g.arc(cx + lobeR, baseY, lobeR, Math.PI, Math.PI * 0.12, true);
+          g.stroke();
+        }
+      }
+    }
+
+    /* ── 3. Three.js Scene, Camera, Lighting & Background ────────────────── */
+    const container = document.getElementById('viewport-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x08111e);
+
+    const camera = new THREE.PerspectiveCamera(44, innerWidth / innerHeight, 0.1, 500);
+    camera.position.set(0, 0, 8.5);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    container.appendChild(renderer.domElement);
+
+    // Three-point studio lighting
+    scene.add(new THREE.AmbientLight(0xffffff, 0.78));
+
+    const keyLight = new THREE.DirectionalLight(0xfff6ee, 0.9);
+    keyLight.position.set(4, 6, 7);
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0x9ab8ff, 0.5);
+    fillLight.position.set(-5, 2, 5);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0xffffff, 0.45);
+    rimLight.position.set(0, 4, -5);
+    scene.add(rimLight);
+
+    // Floating geometric background shapes
+    const bgGroup = new THREE.Group();
+    scene.add(bgGroup);
+
+    const bgPalette = [0x00a550, 0xcc0c12, 0x4a90e2, 0xf16896];
+    for (let i = 0; i < 40; i++) {
+      const shapeIdx = i % 4;
+      let geom;
+      if (shapeIdx === 0)      geom = new THREE.ConeGeometry(0.3, 0.55, 3);
+      else if (shapeIdx === 1) geom = new THREE.TorusGeometry(0.28, 0.07, 10, 22);
+      else if (shapeIdx === 2) geom = new THREE.BoxGeometry(0.6, 0.13, 0.13);
+      else                     geom = new THREE.BoxGeometry(0.44, 0.44, 0.13);
+
+      const mesh = new THREE.Mesh(
+        geom,
+        new THREE.MeshBasicMaterial({
+          color: bgPalette[shapeIdx],
+          transparent: true,
+          opacity: 0.14 + Math.random() * 0.14
+        })
+      );
+      mesh.position.set(
+        (Math.random() - 0.5) * 28,
+        (Math.random() - 0.5) * 20,
+        -8 - Math.random() * 12
+      );
+      mesh.rotation.set(
+        Math.random() * Math.PI * 2,
+        Math.random() * Math.PI * 2,
+        Math.random() * Math.PI * 2
+      );
+      mesh.userData.rs = {
+        x: (Math.random() - 0.5) * 0.7,
+        y: (Math.random() - 0.5) * 0.7,
+        z: (Math.random() - 0.5) * 0.7
+      };
+      bgGroup.add(mesh);
+    }
+
+    /* ── 4. Model Container & Default Cat Geometry ───────────────────────── */
+    const modelGroup = new THREE.Group();
+    scene.add(modelGroup);
+
+    const catFace = new CatFace();
+    let deformable = [];
+    let defaultHeadMesh = null;
+    let defaultLeftEar = null;
+    let defaultRightEar = null;
+    let isDefaultModel = true;
+    let activeModelName = 'model-molder-cat';
+    let undoStack = [];
+    const MAX_UNDO = 15;
+
+    /** Allocates rest, current, and velocity vertex buffers for spring physics. */
+    function initPhysicsBuffers(mesh) {
+      const pos = mesh.geometry.attributes.position;
+      const count = pos.count;
+      const rest = new Float32Array(count * 3);
+      const cur  = new Float32Array(count * 3);
+      const vel  = new Float32Array(count * 3);
+
+      for (let i = 0; i < count; i++) {
+        rest[i * 3]     = cur[i * 3]     = pos.getX(i);
+        rest[i * 3 + 1] = cur[i * 3 + 1] = pos.getY(i);
+        rest[i * 3 + 2] = cur[i * 3 + 2] = pos.getZ(i);
+      }
+
+      mesh.userData.initialRest = new Float32Array(rest);
+      mesh.userData.rest = rest;
+      mesh.userData.cur  = cur;
+      mesh.userData.vel  = vel;
+      mesh.userData.osc  = false;
+      mesh.geometry.userData.adj = null;
+    }
+
+    /** Builds a high-res squircle head mesh with front-projected face UVs. */
+    function buildDefaultHeadGeom() {
+      const geom = new THREE.SphereGeometry(2.0, 80, 60);
+      const pos  = geom.attributes.position;
+      const uv   = geom.attributes.uv;
+
+      for (let i = 0; i < pos.count; i++) {
+        let x = pos.getX(i);
+        let y = pos.getY(i);
+        let z = pos.getZ(i);
+
+        const r  = Math.sqrt(x * x + y * y + z * z);
+        const nx = x / r;
+        const ny = y / r;
+        const nz = z / r;
+
+        // Superellipse / squircle shaping in XY: |x/a|^n + |y/b|^n = 1
+        const n = 3.8;
+        const a = 2.5;
+        const b = 2.0;
+        const qx = Math.sign(nx) * Math.pow(Math.abs(nx), 2 / n) * a;
+        const qy = Math.sign(ny) * Math.pow(Math.abs(ny), 2 / n) * b;
+
+        x = nx * 2.0 * 0.15 + qx * 0.85;
+        y = ny * 2.0 * 0.15 + qy * 0.85;
+
+        // Slightly flatten top and chin
+        if (ny > 0.6)   y *= 1.0 - (ny - 0.6) * 0.35;
+        if (ny < -0.72) y = y * 0.88 - 0.08;
+
+        // Flatter front face, deeper rounded back skull
+        z = (nz > 0) ? nz * 1.1 : nz * 1.5;
+        pos.setXYZ(i, x, y, z);
+
+        // Project front vertices onto the center 82% of the face canvas
+        if (nz > 0.05) {
+          const u = 0.5 + (x / 2.8) * 0.82;
+          const v = 0.5 + (y / 2.4) * 0.82;
+          uv.setXY(i, Math.max(0.02, Math.min(0.98, u)), Math.max(0.02, Math.min(0.98, v)));
+        } else {
+          uv.setXY(i, 0.01, 0.01);
+        }
+      }
+
+      geom.computeVertexNormals();
+      return geom;
+    }
+
+    /** Builds a subdivided flattened triangular ear (0.22 Z-depth for 3D printability). */
+    function buildEarGeom() {
+      const geom = new THREE.ConeGeometry(0.58, 1.05, 3, 8);
+      const pos = geom.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        pos.setZ(i, pos.getZ(i) * 0.22);
+      }
+      geom.computeVertexNormals();
+      return geom;
+    }
+
+    /** Disposes current scene meshes and resets model state. */
+    function clearCurrentModel() {
+      deformable.forEach(mesh => {
+        if (mesh.geometry) mesh.geometry.dispose();
+        if (!isDefaultModel && mesh.material) {
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          mats.forEach(mat => { if (mat && mat.dispose) mat.dispose(); });
+        }
+      });
+
+      while (modelGroup.children.length > 0) {
+        modelGroup.remove(modelGroup.children[0]);
+      }
+
+      deformable = [];
+      defaultHeadMesh = null;
+      defaultLeftEar = null;
+      defaultRightEar = null;
+      undoStack = [];
+      updateUndoBtn();
+    }
+
+    /** Loads the built-in default cat head model into the viewport. */
+    function loadDefaultModel() {
+      clearCurrentModel();
+      isDefaultModel = true;
+      activeModelName = 'model-molder-cat';
+
+      const headMat = new THREE.MeshStandardMaterial({
+        map: catFace.tex,
+        roughness: 0.55,
+        metalness: 0.02
+      });
+      defaultHeadMesh = new THREE.Mesh(buildDefaultHeadGeom(), headMat);
+      defaultHeadMesh.name = 'Head';
+      defaultHeadMesh.castShadow = true;
+      modelGroup.add(defaultHeadMesh);
+      deformable.push(defaultHeadMesh);
+
+      const earMat = new THREE.MeshStandardMaterial({
+        color: 0xd4c055,
+        roughness: 0.55,
+        metalness: 0.02
+      });
+
+      defaultLeftEar = new THREE.Mesh(buildEarGeom(), earMat);
+      defaultLeftEar.name = 'LeftEar';
+      defaultLeftEar.position.set(-1.35, 2.0, 0.0);
+      defaultLeftEar.rotation.set(0.0, 0.0, 0.22);
+      modelGroup.add(defaultLeftEar);
+      deformable.push(defaultLeftEar);
+
+      defaultRightEar = new THREE.Mesh(buildEarGeom(), earMat);
+      defaultRightEar.name = 'RightEar';
+      defaultRightEar.position.set(1.35, 2.0, 0.0);
+      defaultRightEar.rotation.set(0.0, 0.0, -0.22);
+      modelGroup.add(defaultRightEar);
+      deformable.push(defaultRightEar);
+
+      deformable.forEach(initPhysicsBuffers);
+      headRot.tx = headRot.ty = headRot.x = headRot.y = 0;
+
+      catFace.expr = 'happy';
+      catFace.mouthOpen = 0;
+      catFace.draw();
+
+      document.querySelectorAll('.btn-expr').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.expr === 'happy');
+      });
+      document.getElementById('expr-sec').style.display = 'block';
+
+      updateModelInfo('Default Cat Model');
+      updatePrintStatus();
+      promptTxt.textContent = 'GRAB & DRAG TO MOLD!';
+    }
+
+    /* ── 5. GLB / GLTF Upload, Baking & Normalization ────────────────────── */
+    const gltfLoader = new THREE.GLTFLoader();
+    let dracoLoader = null;
+    if (THREE.DRACOLoader) {
+      dracoLoader = new THREE.DRACOLoader();
+      dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.4.1/');
+      gltfLoader.setDRACOLoader(dracoLoader);
+    }
+
+    /** Converts interleaved or quantized vertex attributes into mutable Float32BufferAttributes. */
+    function ensureFloatAttribute(geom, name, itemSize) {
+      const attr = geom.attributes[name];
+      if (!attr) return;
+      if (attr.isInterleavedBufferAttribute || !(attr.array instanceof Float32Array)) {
+        const arr = new Float32Array(attr.count * itemSize);
+        for (let i = 0; i < attr.count; i++) {
+          arr[i * itemSize] = attr.getX(i);
+          if (itemSize > 1) arr[i * itemSize + 1] = attr.getY(i);
+          if (itemSize > 2) arr[i * itemSize + 2] = attr.getZ(i);
+        }
+        geom.setAttribute(name, new THREE.Float32BufferAttribute(arr, itemSize));
+      }
+    }
+
+    /** Bakes a SkinnedMesh's current skeletal pose into static vertex positions. */
+    function bakeSkinnedGeometry(skinnedMesh) {
+      const geom = skinnedMesh.geometry.clone();
+      ensureFloatAttribute(geom, 'position', 3);
+      ensureFloatAttribute(geom, 'normal', 3);
+      ensureFloatAttribute(geom, 'uv', 2);
+
+      const pos = geom.attributes.position;
+      const tmp = new THREE.Vector3();
+      skinnedMesh.skeleton.update();
+
+      for (let i = 0; i < pos.count; i++) {
+        tmp.fromBufferAttribute(pos, i);
+        skinnedMesh.boneTransform(i, tmp);
+        pos.setXYZ(i, tmp.x, tmp.y, tmp.z);
+      }
+
+      pos.needsUpdate = true;
+      geom.deleteAttribute('skinIndex');
+      geom.deleteAttribute('skinWeight');
+      geom.computeVertexNormals();
+      return geom;
+    }
+
+    /** Applies a mesh's world matrix directly to its geometry so all parts share model space. */
+    function bakeMatrixIntoGeometry(geom, mat4) {
+      const pos = geom.attributes.position;
+      const norm = geom.attributes.normal;
+      const det = mat4.determinant();
+
+      pos.applyMatrix4(mat4);
+      if (norm) {
+        const normalMat = new THREE.Matrix3().getNormalMatrix(mat4);
+        const tmp = new THREE.Vector3();
+        for (let i = 0; i < norm.count; i++) {
+          tmp.fromBufferAttribute(norm, i).applyMatrix3(normalMat).normalize();
+          norm.setXYZ(i, tmp.x, tmp.y, tmp.z);
+        }
+        norm.needsUpdate = true;
+      }
+
+      // Flip triangle winding if negative scaling mirrored the geometry
+      if (det < 0) {
+        if (geom.index) {
+          const idx = geom.index.array;
+          for (let i = 0; i < idx.length; i += 3) {
+            const tmp = idx[i + 1];
+            idx[i + 1] = idx[i + 2];
+            idx[i + 2] = tmp;
+          }
+          geom.index.needsUpdate = true;
+        } else {
+          for (let i = 0; i < pos.count; i += 3) {
+            const x1 = pos.getX(i + 1), y1 = pos.getY(i + 1), z1 = pos.getZ(i + 1);
+            pos.setXYZ(i + 1, pos.getX(i + 2), pos.getY(i + 2), pos.getZ(i + 2));
+            pos.setXYZ(i + 2, x1, y1, z1);
+          }
+          pos.needsUpdate = true;
+        }
+        geom.computeVertexNormals();
+      }
+    }
+
+    /** Logs upload/parse errors to console and displays them under Active model info. */
+    function showLoadError(msg, err) {
+      if (err) console.error(msg, err);
+      const infoEl = document.getElementById('model-info');
+      if (infoEl) infoEl.textContent = `⚠️ ${msg}`;
+      promptTxt.textContent = `⚠️ ${msg.toUpperCase()}`;
+    }
+
+    /** Normalizes scale/center of any loaded Three.js scene/group and initializes physics. */
+    function finalizeLoadedScene(rootObject, fileName) {
+      try {
+        rootObject.updateMatrixWorld(true);
+        const collected = [];
+
+        rootObject.traverse(obj => {
+          if (!(obj.isMesh || obj.isSkinnedMesh) || !obj.geometry || !obj.geometry.attributes.position) return;
+          obj.updateMatrixWorld(true);
+
+          let geom;
+          if (obj.isSkinnedMesh) {
+            try {
+              geom = bakeSkinnedGeometry(obj);
+            } catch (skinErr) {
+              console.warn('SkinnedMesh bake fallback:', skinErr);
+              geom = obj.geometry.clone();
+            }
+          } else {
+            geom = obj.geometry.clone();
+          }
+          ensureFloatAttribute(geom, 'position', 3);
+          ensureFloatAttribute(geom, 'normal', 3);
+          ensureFloatAttribute(geom, 'uv', 2);
+
+          bakeMatrixIntoGeometry(geom, obj.matrixWorld);
+          if (!geom.attributes.normal) geom.computeVertexNormals();
+
+          let mat = obj.material;
+          if (Array.isArray(mat)) {
+            mat = mat.map(m => m ? m.clone() : new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5 }));
+          } else if (mat) {
+            mat = mat.clone();
+          } else {
+            mat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5, metalness: 0.05 });
+          }
+
+          const mesh = new THREE.Mesh(geom, mat);
+          mesh.name = obj.name || 'Part';
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          collected.push(mesh);
+        });
+
+        if (!collected.length) {
+          showLoadError(`No 3D meshes found in "${fileName}"`);
+          return;
+        }
+
+        clearCurrentModel();
+        isDefaultModel = false;
+        activeModelName = fileName.replace(/\.(glb|gltf|fbx|obj|zip)$/i, '') || 'custom-model';
+
+        // Center at origin and normalize max dimension to ~4.2 units so brush radius matches
+        const box = new THREE.Box3();
+        collected.forEach(m => {
+          m.geometry.computeBoundingBox();
+          box.union(m.geometry.boundingBox);
+        });
+
+        const center = new THREE.Vector3();
+        const size = new THREE.Vector3();
+        box.getCenter(center);
+        box.getSize(size);
+
+        const maxDim = Math.max(size.x, size.y, size.z, 1e-5);
+        const scale = (4.2 * (typeof importScale === 'number' ? importScale : 1.0)) / maxDim;
+
+        collected.forEach(mesh => {
+          const pos = mesh.geometry.attributes.position;
+          for (let i = 0; i < pos.count; i++) {
+            pos.setXYZ(
+              i,
+              (pos.getX(i) - center.x) * scale,
+              (pos.getY(i) - center.y) * scale,
+              (pos.getZ(i) - center.z) * scale
+            );
+          }
+          syncMeshGeometry(mesh, true);
+          initPhysicsBuffers(mesh);
+          modelGroup.add(mesh);
+          deformable.push(mesh);
+        });
+
+        if (typeof clayFilterOn !== 'undefined' && clayFilterOn) {
+          applyClayFilter(true);
+        }
+
+        headRot.tx = headRot.ty = headRot.x = headRot.y = 0;
+        document.getElementById('expr-sec').style.display = 'none';
+
+        if (typeof importScale === 'number' && importScale < 1.0 && countSceneTriangles() > 150) {
+          optimizeAllMeshes();
+        }
+
+        updateModelInfo(fileName);
+        updatePrintStatus();
+        SFX.chime();
+        promptTxt.textContent = `📦 LOADED "${fileName}"! GRAB & MOLD!`;
+      } catch (err) {
+        showLoadError(`Failed to initialize "${fileName}": ${err.message}`, err);
+      }
+    }
+
+    /** Creates a THREE.LoadingManager that resolves relative paths against a blob URL map. */
+    function createBundleManager(blobUrlMap) {
+      const createdUrls = new Set(Object.values(blobUrlMap));
+      const manager = new THREE.LoadingManager();
+      manager.setURLModifier(url => {
+        if (!url || createdUrls.has(url) || url.startsWith('data:')) return url;
+        // Strip blob: origin prefix (e.g. blob:http://host/scene.bin -> scene.bin), query, and leading ./ or /
+        const stripped = url.replace(/^blob:https?:\/\/[^/]+\//i, '').replace(/^blob:/i, '');
+        const clean = decodeURIComponent(stripped.split('?')[0].split('#')[0].replace(/^\.?\/+/, '').replace(/\\/g, '/'));
+        const base = clean.split('/').pop().toLowerCase();
+        return blobUrlMap[clean.toLowerCase()] || blobUrlMap[base] || url;
+      });
+      manager.onLoad = () => {
+        createdUrls.forEach(u => URL.revokeObjectURL(u));
+      };
+      return manager;
+    }
+
+    /** Loads a model from a map of { relativePath: blobUrl } and main entry name. */
+    function loadFromBundle(blobUrlMap, entries) {
+      const findEntry = (ext) => entries.find(e => e.toLowerCase().endsWith(ext));
+      const mainGlb  = findEntry('.glb');
+      const mainGltf = findEntry('.gltf');
+      const mainFbx  = findEntry('.fbx');
+      const mainObj  = findEntry('.obj');
+      const mainMtl  = findEntry('.mtl');
+
+      const manager = createBundleManager(blobUrlMap);
+      const onError = (err) => {
+        showLoadError(`Could not parse 3D file: ${err?.message || err}`, err);
+      };
+
+      if (mainGlb || mainGltf) {
+        const key = mainGlb || mainGltf;
+        const loader = new THREE.GLTFLoader(manager);
+        if (dracoLoader) loader.setDRACOLoader(dracoLoader);
+        loader.load(blobUrlMap[key.toLowerCase()], gltf => finalizeLoadedScene(gltf.scene, key), undefined, onError);
+      } else if (mainFbx) {
+        const loader = new THREE.FBXLoader(manager);
+        loader.load(blobUrlMap[mainFbx.toLowerCase()], fbx => finalizeLoadedScene(fbx, mainFbx), undefined, onError);
+      } else if (mainObj) {
+        const loadObj = (materials) => {
+          const objLoader = new THREE.OBJLoader(manager);
+          if (materials) objLoader.setMaterials(materials);
+          objLoader.load(blobUrlMap[mainObj.toLowerCase()], obj => finalizeLoadedScene(obj, mainObj), undefined, onError);
+        };
+        if (mainMtl) {
+          const mtlLoader = new THREE.MTLLoader(manager);
+          mtlLoader.load(blobUrlMap[mainMtl.toLowerCase()], materials => {
+            materials.preload();
+            loadObj(materials);
+          }, undefined, () => loadObj(null));
+        } else {
+          loadObj(null);
+        }
+      } else {
+        promptTxt.textContent = '⚠️ NO .GLB, .GLTF, .FBX, OR .OBJ FOUND!';
+      }
+    }
+
+    /** Handles single file, .zip archive, or multi-file drop/selection. */
+    async function handleModelFiles(fileList) {
+      if (!fileList || !fileList.length) return;
+      const files = Array.from(fileList);
+      const zipFile = files.find(f => f.name.toLowerCase().endsWith('.zip'));
+
+      if (zipFile) {
+        promptTxt.textContent = '📦 EXTRACTING .ZIP BUNDLE...';
+        try {
+          const zip = await JSZip.loadAsync(zipFile);
+          const blobUrlMap = {};
+          const entries = [];
+          await Promise.all(Object.keys(zip.files).map(async path => {
+            const entry = zip.files[path];
+            if (entry.dir) return;
+            const blob = await entry.async('blob');
+            const url = URL.createObjectURL(blob);
+            const norm = path.replace(/\\/g, '/').toLowerCase();
+            const base = norm.split('/').pop();
+            blobUrlMap[norm] = url;
+            blobUrlMap[base] = url;
+            entries.push(path);
+          }));
+          loadFromBundle(blobUrlMap, entries);
+        } catch (err) {
+          console.error('ZIP extract error:', err);
+          promptTxt.textContent = '⚠️ COULD NOT EXTRACT .ZIP FILE!';
+        }
+        return;
+      }
+
+      const blobUrlMap = {};
+      const entries = [];
+      files.forEach(f => {
+        const url = URL.createObjectURL(f);
+        const key = f.name.toLowerCase();
+        blobUrlMap[key] = url;
+        entries.push(f.name);
+      });
+      loadFromBundle(blobUrlMap, entries);
+    }
+
+    /* ── 6. Shared Geometry Helpers, Undo History & Subdivision ──────────── */
+    /** Marks vertex positions dirty, updates normals, and optionally refreshes bounds. */
+    function syncMeshGeometry(mesh, updateBounds = true) {
+      const geom = mesh.geometry;
+      geom.attributes.position.needsUpdate = true;
+      geom.computeVertexNormals();
+      if (updateBounds) {
+        geom.computeBoundingBox();
+        geom.computeBoundingSphere();
+      }
+    }
+
+    function countSceneTriangles() {
+      let tris = 0;
+      deformable.forEach(mesh => {
+        const g = mesh.geometry;
+        tris += g.index ? g.index.count / 3 : g.attributes.position.count / 3;
+      });
+      return Math.round(tris);
+    }
+
+    function updateModelInfo(label) {
+      const tris = countSceneTriangles().toLocaleString();
+      document.getElementById('model-info').textContent = `${label} • ${tris} tris`;
+    }
+
+    function pushUndoSnapshot() {
+      const snapshot = deformable.map(m => new Float32Array(m.userData.cur));
+      undoStack.push(snapshot);
+      if (undoStack.length > MAX_UNDO) undoStack.shift();
+      updateUndoBtn();
+    }
+
+    function updateUndoBtn() {
+      document.getElementById('btn-undo').disabled = (undoStack.length === 0);
+    }
+
+    function performUndo() {
+      if (!undoStack.length) return;
+      const snapshot = undoStack.pop();
+      if (snapshot.length !== deformable.length) {
+        undoStack = [];
+        updateUndoBtn();
+        return;
+      }
+
+      deformable.forEach((mesh, idx) => {
+        const src = snapshot[idx];
+        const pos = mesh.geometry.attributes.position;
+        if (src.length !== pos.count * 3) return;
+
+        mesh.userData.cur.set(src);
+        mesh.userData.vel.fill(0);
+        mesh.userData.osc = false;
+
+        for (let i = 0; i < pos.count; i++) {
+          pos.setXYZ(i, src[i * 3], src[i * 3 + 1], src[i * 3 + 2]);
+        }
+        syncMeshGeometry(mesh, true);
+      });
+
+      updateUndoBtn();
+      updatePrintStatus();
+      SFX.pop();
+      promptTxt.textContent = '↩ UNDONE!';
+    }
+
+    /** 1-to-4 midpoint triangle subdivision using a shared edge cache to stay watertight. */
+    function subdivideAllMeshes() {
+      const currentTris = countSceneTriangles();
+      if (currentTris * 4 > 140000) {
+        promptTxt.textContent = '⚠️ MESH ALREADY HIGH-DETAIL!';
+        return;
+      }
+
+      undoStack = [];
+      updateUndoBtn();
+
+      deformable.forEach(mesh => {
+        const geom = mesh.geometry;
+        const posAttr = geom.attributes.position;
+        const normAttr = geom.attributes.normal;
+        const uvAttr = geom.attributes.uv;
+        const rest = mesh.userData.rest;
+        const idxAttr = geom.index;
+
+        const triCount = idxAttr ? idxAttr.count / 3 : posAttr.count / 3;
+        const newPos = [];
+        const newRest = [];
+        const newNorm = normAttr ? [] : null;
+        const newUv = uvAttr ? [] : null;
+        const newIdx = [];
+
+        for (let i = 0; i < posAttr.count; i++) {
+          newPos.push(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i));
+          newRest.push(rest[i * 3], rest[i * 3 + 1], rest[i * 3 + 2]);
+          if (newNorm) newNorm.push(normAttr.getX(i), normAttr.getY(i), normAttr.getZ(i));
+          if (newUv)   newUv.push(uvAttr.getX(i), uvAttr.getY(i));
+        }
+
+        const edgeCache = new Map();
+        const getMidpoint = (a, b) => {
+          const key = a < b ? `${a}_${b}` : `${b}_${a}`;
+          if (edgeCache.has(key)) return edgeCache.get(key);
+
+          const id = newPos.length / 3;
+          newPos.push(
+            (newPos[a * 3]     + newPos[b * 3])     * 0.5,
+            (newPos[a * 3 + 1] + newPos[b * 3 + 1]) * 0.5,
+            (newPos[a * 3 + 2] + newPos[b * 3 + 2]) * 0.5
+          );
+          newRest.push(
+            (newRest[a * 3]     + newRest[b * 3])     * 0.5,
+            (newRest[a * 3 + 1] + newRest[b * 3 + 1]) * 0.5,
+            (newRest[a * 3 + 2] + newRest[b * 3 + 2]) * 0.5
+          );
+          if (newNorm) {
+            const nx = newNorm[a * 3]     + newNorm[b * 3];
+            const ny = newNorm[a * 3 + 1] + newNorm[b * 3 + 1];
+            const nz = newNorm[a * 3 + 2] + newNorm[b * 3 + 2];
+            const len = Math.hypot(nx, ny, nz) || 1;
+            newNorm.push(nx / len, ny / len, nz / len);
+          }
+          if (newUv) {
+            newUv.push(
+              (newUv[a * 2]     + newUv[b * 2])     * 0.5,
+              (newUv[a * 2 + 1] + newUv[b * 2 + 1]) * 0.5
+            );
+          }
+          edgeCache.set(key, id);
+          return id;
+        };
+
+        for (let t = 0; t < triCount; t++) {
+          const i0 = idxAttr ? idxAttr.getX(t * 3)     : t * 3;
+          const i1 = idxAttr ? idxAttr.getX(t * 3 + 1) : t * 3 + 1;
+          const i2 = idxAttr ? idxAttr.getX(t * 3 + 2) : t * 3 + 2;
+
+          const m01 = getMidpoint(i0, i1);
+          const m12 = getMidpoint(i1, i2);
+          const m20 = getMidpoint(i2, i0);
+
+          newIdx.push(i0, m01, m20, m01, i1, m12, m20, m12, i2, m01, m12, m20);
+        }
+
+        const nextGeom = new THREE.BufferGeometry();
+        nextGeom.setAttribute('position', new THREE.Float32BufferAttribute(newPos, 3));
+        if (newNorm) nextGeom.setAttribute('normal', new THREE.Float32BufferAttribute(newNorm, 3));
+        if (newUv)   nextGeom.setAttribute('uv', new THREE.Float32BufferAttribute(newUv, 2));
+        nextGeom.setIndex(newIdx);
+
+        mesh.geometry.dispose();
+        mesh.geometry = nextGeom;
+
+        mesh.userData.rest = new Float32Array(newRest);
+        mesh.userData.cur  = new Float32Array(newPos);
+        mesh.userData.vel  = new Float32Array(newPos.length);
+        mesh.userData.osc  = false;
+        mesh.geometry.userData.adj = null;
+
+        syncMeshGeometry(mesh, true);
+      });
+
+      SFX.pop();
+      updateModelInfo(isDefaultModel ? 'Default Cat Model' : activeModelName);
+      updatePrintStatus();
+      promptTxt.textContent = `➕ SUBDIVIDED TO ${countSceneTriangles().toLocaleString()} TRIANGLES!`;
+    }
+
+    /**
+     * Topology- & UV-preserving edge-collapse mesh decimator.
+     * Protects UV seams/boundaries, interpolates UVs at midpoints, weights edges
+     * by curvature, and rejects triangle flips or skinny slivers to prevent
+     * chipped textures or faceted artifacts.
+     */
+    function optimizeAllMeshes() {
+      const beforeTris = countSceneTriangles();
+      if (beforeTris <= 150) {
+        promptTxt.textContent = '⚠️ MODEL IS ALREADY LOW-POLY!';
+        return;
+      }
+
+      undoStack = [];
+      updateUndoBtn();
+
+      deformable.forEach(mesh => {
+        const geom = mesh.geometry;
+        const posAttr = geom.attributes.position;
+        const uvAttr = geom.attributes.uv;
+        const idxAttr = geom.index;
+        const rest = mesh.userData.rest;
+        const cur = mesh.userData.cur;
+
+        const triCount = idxAttr ? idxAttr.count / 3 : posAttr.count / 3;
+        if (triCount < 60) return;
+
+        // Mutable per-vertex UV copy so collapsed midpoints stay UV-synchronized
+        const origU = uvAttr ? new Float32Array(posAttr.count) : null;
+        const origV = uvAttr ? new Float32Array(posAttr.count) : null;
+        if (uvAttr) {
+          for (let i = 0; i < posAttr.count; i++) {
+            origU[i] = uvAttr.getX(i);
+            origV[i] = uvAttr.getY(i);
+          }
+        }
+
+        // Weld colocated seam/pole vertices using rest coordinates
+        const posMap = new Map();
+        const vertToWeld = new Int32Array(posAttr.count);
+        const weldGroups = [];
+        const weldCur = [];
+        const weldRest = [];
+
+        for (let i = 0; i < posAttr.count; i++) {
+          const key = spatialKey(rest[i * 3], rest[i * 3 + 1], rest[i * 3 + 2]);
+          let wid = posMap.get(key);
+          if (wid === undefined) {
+            wid = weldGroups.length;
+            posMap.set(key, wid);
+            weldGroups.push([]);
+            weldCur.push(cur[i * 3], cur[i * 3 + 1], cur[i * 3 + 2]);
+            weldRest.push(rest[i * 3], rest[i * 3 + 1], rest[i * 3 + 2]);
+          }
+          vertToWeld[i] = wid;
+          weldGroups[wid].push(i);
+        }
+
+        const weldCount = weldGroups.length;
+
+        // Mark welded vertices that lie on UV seams (multiple distinct UVs)
+        const hasUvSeam = new Uint8Array(weldCount);
+        if (uvAttr) {
+          for (let w = 0; w < weldCount; w++) {
+            const grp = weldGroups[w];
+            if (grp.length <= 1) continue;
+            const u0 = origU[grp[0]], v0 = origV[grp[0]];
+            for (let g = 1; g < grp.length; g++) {
+              const du = origU[grp[g]] - u0;
+              const dv = origV[grp[g]] - v0;
+              if (du * du + dv * dv > 1e-8) {
+                hasUvSeam[w] = 1;
+                break;
+              }
+            }
+          }
+        }
+
+        let tris = [];
+        for (let t = 0; t < triCount; t++) {
+          const i0 = idxAttr ? idxAttr.getX(t * 3)     : t * 3;
+          const i1 = idxAttr ? idxAttr.getX(t * 3 + 1) : t * 3 + 1;
+          const i2 = idxAttr ? idxAttr.getX(t * 3 + 2) : t * 3 + 2;
+          const w0 = vertToWeld[i0];
+          const w1 = vertToWeld[i1];
+          const w2 = vertToWeld[i2];
+          if (w0 === w1 || w1 === w2 || w2 === w0) continue;
+          tris.push({ w: [w0, w1, w2], orig: [i0, i1, i2], alive: true });
+        }
+
+        const triGeomInfo = (w0, w1, w2, overrideW = -1, ox = 0, oy = 0, oz = 0) => {
+          const x0 = (w0 === overrideW) ? ox : weldCur[w0 * 3];
+          const y0 = (w0 === overrideW) ? oy : weldCur[w0 * 3 + 1];
+          const z0 = (w0 === overrideW) ? oz : weldCur[w0 * 3 + 2];
+          const x1 = (w1 === overrideW) ? ox : weldCur[w1 * 3];
+          const y1 = (w1 === overrideW) ? oy : weldCur[w1 * 3 + 1];
+          const z1 = (w1 === overrideW) ? oz : weldCur[w1 * 3 + 2];
+          const x2 = (w2 === overrideW) ? ox : weldCur[w2 * 3];
+          const y2 = (w2 === overrideW) ? oy : weldCur[w2 * 3 + 1];
+          const z2 = (w2 === overrideW) ? oz : weldCur[w2 * 3 + 2];
+
+          const ux = x1 - x0, uy = y1 - y0, uz = z1 - z0;
+          const vx = x2 - x0, vy = y2 - y0, vz = z2 - z0;
+          const wx = x2 - x1, wy = y2 - y1, wz = z2 - z1;
+
+          const nx = uy * vz - uz * vy;
+          const ny = uz * vx - ux * vz;
+          const nz = ux * vy - uy * vx;
+          const l2 = nx * nx + ny * ny + nz * nz;
+          const perimSq = (ux * ux + uy * uy + uz * uz) + (vx * vx + vy * vy + vz * vz) + (wx * wx + wy * wy + wz * wz);
+          return { nx, ny, nz, l2, perimSq };
+        };
+
+        const targetTris = Math.max(48, Math.floor(tris.length * 0.55));
+        let aliveCount = tris.length;
+
+        // Up to 4 independent-set edge-collapse passes
+        for (let pass = 0; pass < 4 && aliveCount > targetTris; pass++) {
+          const vertTris = Array.from({ length: weldCount }, () => []);
+          const vertNbrs = Array.from({ length: weldCount }, () => new Set());
+          const edgeTris = new Map();
+
+          for (let t = 0; t < tris.length; t++) {
+            const tri = tris[t];
+            if (!tri.alive) continue;
+            const [w0, w1, w2] = tri.w;
+            vertTris[w0].push(t);
+            vertTris[w1].push(t);
+            vertTris[w2].push(t);
+            vertNbrs[w0].add(w1); vertNbrs[w0].add(w2);
+            vertNbrs[w1].add(w0); vertNbrs[w1].add(w2);
+            vertNbrs[w2].add(w0); vertNbrs[w2].add(w1);
+
+            for (let k = 0; k < 3; k++) {
+              const a = tri.w[k], b = tri.w[(k + 1) % 3];
+              const key = a < b ? `${a}_${b}` : `${b}_${a}`;
+              let list = edgeTris.get(key);
+              if (!list) { list = []; edgeTris.set(key, list); }
+              list.push(t);
+            }
+          }
+
+          const isBoundary = new Uint8Array(weldCount);
+          const edges = [];
+
+          edgeTris.forEach((shared, key) => {
+            if (shared.length === 1) {
+              const sep = key.indexOf('_');
+              isBoundary[+key.slice(0, sep)] = 1;
+              isBoundary[+key.slice(sep + 1)] = 1;
+            }
+          });
+
+          edgeTris.forEach((shared, key) => {
+            if (shared.length !== 1 && shared.length !== 2) return;
+            const sep = key.indexOf('_');
+            const u = +key.slice(0, sep);
+            const v = +key.slice(sep + 1);
+
+            // Preserve open boundaries & UV seam vertices
+            if (isBoundary[u] !== isBoundary[v]) return;
+            if (hasUvSeam[u] || hasUvSeam[v]) return;
+
+            // Protect against UV discontinuities (e.g. front-face to back-head jump)
+            if (uvAttr) {
+              const repTri = tris[shared[0]];
+              let iu = -1, iv = -1;
+              for (let k = 0; k < 3; k++) {
+                if (repTri.w[k] === u) iu = repTri.orig[k];
+                if (repTri.w[k] === v) iv = repTri.orig[k];
+              }
+              if (iu >= 0 && iv >= 0) {
+                const du = origU[iu] - origU[iv];
+                const dv = origV[iu] - origV[iv];
+                if (du * du + dv * dv > 0.04) return;
+              }
+            }
+
+            const dx = weldCur[u * 3]     - weldCur[v * 3];
+            const dy = weldCur[u * 3 + 1] - weldCur[v * 3 + 1];
+            const dz = weldCur[u * 3 + 2] - weldCur[v * 3 + 2];
+            const d2 = dx * dx + dy * dy + dz * dz;
+
+            // Weight cost by local dihedral curvature so flat areas collapse before silhouettes
+            let curvPenalty = 1.0;
+            if (shared.length === 2) {
+              const t0 = tris[shared[0]].w;
+              const t1 = tris[shared[1]].w;
+              const n0 = triGeomInfo(t0[0], t0[1], t0[2]);
+              const n1 = triGeomInfo(t1[0], t1[1], t1[2]);
+              const denom = Math.sqrt(n0.l2 * n1.l2);
+              if (denom > 1e-12) {
+                const cosA = (n0.nx * n1.nx + n0.ny * n1.ny + n0.nz * n1.nz) / denom;
+                curvPenalty = 1.0 + 10.0 * Math.max(0, 1.0 - cosA);
+              }
+            } else {
+              curvPenalty = 4.0;
+            }
+
+            edges.push({ u, v, cost: d2 * curvPenalty, shared });
+          });
+
+          edges.sort((a, b) => a.cost - b.cost);
+
+          const locked = new Uint8Array(weldCount);
+          let collapsedInPass = 0;
+
+          for (let eIdx = 0; eIdx < edges.length && aliveCount > targetTris; eIdx++) {
+            const { u, v, shared } = edges[eIdx];
+            if (locked[u] || locked[v]) continue;
+
+            // Link condition: shared neighbor count must equal shared triangle count
+            let common = 0;
+            vertNbrs[u].forEach(nbr => {
+              if (vertNbrs[v].has(nbr)) common++;
+            });
+            if (common !== shared.length) continue;
+
+            const mx = (weldCur[u * 3]     + weldCur[v * 3])     * 0.5;
+            const my = (weldCur[u * 3 + 1] + weldCur[v * 3 + 1]) * 0.5;
+            const mz = (weldCur[u * 3 + 2] + weldCur[v * 3 + 2]) * 0.5;
+
+            // Reject collapses that flip normals or create skinny sliver triangles
+            let geomOk = true;
+            const checkList = vertTris[u].concat(vertTris[v]);
+            for (let c = 0; c < checkList.length; c++) {
+              const tri = tris[checkList[c]];
+              if (!tri.alive) continue;
+              const [a, b, d] = tri.w;
+              const hasU = (a === u || b === u || d === u);
+              const hasV = (a === v || b === v || d === v);
+              if (hasU && hasV) continue;
+
+              const oldG = triGeomInfo(a, b, d);
+              const newG = triGeomInfo(a, b, d, hasU ? u : v, mx, my, mz);
+              if (newG.l2 < 1e-12 || newG.perimSq < 1e-12) { geomOk = false; break; }
+
+              const dot = oldG.nx * newG.nx + oldG.ny * newG.ny + oldG.nz * newG.nz;
+              if (dot <= 0.75 * Math.sqrt(oldG.l2 * newG.l2)) { geomOk = false; break; }
+
+              const oldQual = Math.sqrt(oldG.l2) / Math.max(oldG.perimSq, 1e-12);
+              const newQual = Math.sqrt(newG.l2) / newG.perimSq;
+              if (newQual < 0.035 && newQual < oldQual * 0.65) { geomOk = false; break; }
+            }
+            if (!geomOk) continue;
+
+            // Lock 1-ring neighborhoods of u & v so subsequent collapses stay exact
+            locked[u] = 1;
+            locked[v] = 1;
+            vertNbrs[u].forEach(n => { locked[n] = 1; });
+            vertNbrs[v].forEach(n => { locked[n] = 1; });
+
+            weldCur[u * 3]     = mx;
+            weldCur[u * 3 + 1] = my;
+            weldCur[u * 3 + 2] = mz;
+            weldRest[u * 3]     = (weldRest[u * 3]     + weldRest[v * 3])     * 0.5;
+            weldRest[u * 3 + 1] = (weldRest[u * 3 + 1] + weldRest[v * 3 + 1]) * 0.5;
+            weldRest[u * 3 + 2] = (weldRest[u * 3 + 2] + weldRest[v * 3 + 2]) * 0.5;
+
+            // Interpolate UVs at the midpoint across u's group so texture stays aligned
+            if (uvAttr) {
+              const uRep = weldGroups[u][0];
+              const vRep = weldGroups[v][0];
+              const mu = (origU[uRep] + origU[vRep]) * 0.5;
+              const mv = (origV[uRep] + origV[vRep]) * 0.5;
+              for (let g = 0; g < weldGroups[u].length; g++) {
+                const idx = weldGroups[u][g];
+                origU[idx] = mu;
+                origV[idx] = mv;
+              }
+            }
+
+            for (let s = 0; s < shared.length; s++) {
+              if (tris[shared[s]].alive) {
+                tris[shared[s]].alive = false;
+                aliveCount--;
+              }
+            }
+
+            // Remap surviving triangles incident to v -> u
+            const uRep = weldGroups[u][0];
+            for (let c = 0; c < vertTris[v].length; c++) {
+              const tri = tris[vertTris[v][c]];
+              if (!tri.alive) continue;
+              for (let k = 0; k < 3; k++) {
+                if (tri.w[k] === v) {
+                  tri.w[k] = u;
+                  tri.orig[k] = uRep;
+                }
+              }
+            }
+            collapsedInPass++;
+          }
+          if (collapsedInPass === 0) break;
+        }
+
+        // Rebuild compact BufferGeometry from surviving triangles
+        const remapOrig = new Map();
+        const newPos = [];
+        const newRest = [];
+        const newUv = uvAttr ? [] : null;
+        const newIdx = [];
+
+        const getCompactVert = (origIdx, wid) => {
+          let id = remapOrig.get(origIdx);
+          if (id === undefined) {
+            id = newPos.length / 3;
+            remapOrig.set(origIdx, id);
+            newPos.push(weldCur[wid * 3], weldCur[wid * 3 + 1], weldCur[wid * 3 + 2]);
+            newRest.push(weldRest[wid * 3], weldRest[wid * 3 + 1], weldRest[wid * 3 + 2]);
+            if (newUv) newUv.push(origU[origIdx], origV[origIdx]);
+          }
+          return id;
+        };
+
+        for (let t = 0; t < tris.length; t++) {
+          const tri = tris[t];
+          if (!tri.alive) continue;
+          const a = getCompactVert(tri.orig[0], tri.w[0]);
+          const b = getCompactVert(tri.orig[1], tri.w[1]);
+          const c = getCompactVert(tri.orig[2], tri.w[2]);
+          if (a === b || b === c || c === a) continue;
+          newIdx.push(a, b, c);
+        }
+
+        const nextGeom = new THREE.BufferGeometry();
+        nextGeom.setAttribute('position', new THREE.Float32BufferAttribute(newPos, 3));
+        if (newUv) nextGeom.setAttribute('uv', new THREE.Float32BufferAttribute(newUv, 2));
+        nextGeom.setIndex(newIdx);
+
+        mesh.geometry.dispose();
+        mesh.geometry = nextGeom;
+
+        mesh.userData.rest = new Float32Array(newRest);
+        mesh.userData.cur  = new Float32Array(newPos);
+        mesh.userData.vel  = new Float32Array(newPos.length);
+        mesh.userData.osc  = false;
+        mesh.geometry.userData.adj = null;
+
+        syncMeshGeometry(mesh, true);
+      });
+
+      const afterTris = countSceneTriangles();
+      SFX.pop();
+      updateModelInfo(isDefaultModel ? 'Default Cat Model' : activeModelName);
+      updatePrintStatus();
+      promptTxt.textContent = `⚡ OPTIMIZED: ${beforeTris.toLocaleString()} → ${afterTris.toLocaleString()} TRIANGLES!`;
+    }
+
+    /* ── 7. 3D Print Readiness, Mesh Repair & Binary STL Export ──────────── */
+    /** Spatial hash key for welding colocated seam/pole vertices within 1e-5. */
+    function spatialKey(x, y, z) {
+      return `${Math.round(x * 1e5)},${Math.round(y * 1e5)},${Math.round(z * 1e5)}`;
+    }
+
+    /** Builds an undirected edge lookup table: "min_max" -> [{ t, a, b }]. */
+    function buildEdgeMap(triangles) {
+      const map = new Map();
+      for (let t = 0; t < triangles.length; t++) {
+        const tri = triangles[t];
+        for (let k = 0; k < 3; k++) {
+          const a = tri[k];
+          const b = tri[(k + 1) % 3];
+          const key = a < b ? `${a}_${b}` : `${b}_${a}`;
+          let list = map.get(key);
+          if (!list) {
+            list = [];
+            map.set(key, list);
+          }
+          list.push({ t, a, b });
+        }
+      }
+      return map;
+    }
+
+    /**
+     * Collects, welds, repairs, and converts all model meshes into slicer-ready
+     * coordinates (Z-up, scaled to targetMaxMm, centered at XY=0, seated on Z=0).
+     */
+    function preparePrintMesh(targetMaxMm = 80) {
+      modelGroup.updateMatrixWorld(true);
+      const rootInv = new THREE.Matrix4().copy(modelGroup.matrixWorld).invert();
+
+      const vertCoords = [];
+      const vertMap = new Map();
+      const triangles = [];
+
+      const getWeldedVert = (x, y, z) => {
+        const key = spatialKey(x, y, z);
+        let id = vertMap.get(key);
+        if (id === undefined) {
+          id = vertCoords.length / 3;
+          vertCoords.push(x, y, z);
+          vertMap.set(key, id);
+        }
+        return id;
+      };
+
+      // Step 1: Extract triangles in model-local space & filter degenerate faces
+      const vA = new THREE.Vector3(), vB = new THREE.Vector3(), vC = new THREE.Vector3();
+      const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), cross = new THREE.Vector3();
+
+      deformable.forEach(mesh => {
+        const relMat = new THREE.Matrix4().multiplyMatrices(rootInv, mesh.matrixWorld);
+        const pos = mesh.geometry.attributes.position;
+        const idx = mesh.geometry.index;
+        const triCount = idx ? idx.count / 3 : pos.count / 3;
+
+        for (let t = 0; t < triCount; t++) {
+          const i0 = idx ? idx.getX(t * 3)     : t * 3;
+          const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+          const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+
+          vA.fromBufferAttribute(pos, i0).applyMatrix4(relMat);
+          vB.fromBufferAttribute(pos, i1).applyMatrix4(relMat);
+          vC.fromBufferAttribute(pos, i2).applyMatrix4(relMat);
+
+          const id0 = getWeldedVert(vA.x, vA.y, vA.z);
+          const id1 = getWeldedVert(vB.x, vB.y, vB.z);
+          const id2 = getWeldedVert(vC.x, vC.y, vC.z);
+          if (id0 === id1 || id1 === id2 || id2 === id0) continue;
+
+          e1.subVectors(vB, vA);
+          e2.subVectors(vC, vA);
+          cross.crossVectors(e1, e2);
+          if (cross.lengthSq() < 1e-12) continue;
+
+          triangles.push([id0, id1, id2]);
+        }
+      });
+
+      if (triangles.length === 0) {
+        return {
+          triangles: [], vertCoords: [], isWatertight: false,
+          boundaryEdges: 0, nonManifoldEdges: 0, holesCapped: 0,
+          normalsFixed: false, dimsMm: [0, 0, 0]
+        };
+      }
+
+      // Step 2: Enforce consistent winding across each edge-connected shell via BFS
+      let edgeMap = buildEdgeMap(triangles);
+      const visited = new Uint8Array(triangles.length);
+      let normalsFixed = false;
+
+      for (let start = 0; start < triangles.length; start++) {
+        if (visited[start]) continue;
+        visited[start] = 1;
+        const queue = [start];
+
+        while (queue.length > 0) {
+          const tIdx = queue.pop();
+          const tri = triangles[tIdx];
+
+          for (let k = 0; k < 3; k++) {
+            const a = tri[k];
+            const b = tri[(k + 1) % 3];
+            const peers = edgeMap.get(a < b ? `${a}_${b}` : `${b}_${a}`);
+            if (!peers || peers.length !== 2) continue;
+
+            const other = peers[0].t === tIdx ? peers[1] : peers[0];
+            if (!visited[other.t]) {
+              // Manifold neighbors must traverse their shared edge in opposite directions
+              if (other.a === a && other.b === b) {
+                const nt = triangles[other.t];
+                const tmp = nt[1]; nt[1] = nt[2]; nt[2] = tmp;
+                other.a = b;
+                other.b = a;
+                normalsFixed = true;
+              }
+              visited[other.t] = 1;
+              queue.push(other.t);
+            }
+          }
+        }
+      }
+
+      // Step 3: Detect and fan-cap any simple closed boundary loops (open holes)
+      edgeMap = buildEdgeMap(triangles);
+      const nextBoundary = new Map();
+      edgeMap.forEach(list => {
+        if (list.length === 1) {
+          const { a, b } = list[0];
+          if (!nextBoundary.has(b)) nextBoundary.set(b, a);
+        }
+      });
+
+      let holesCapped = 0;
+      const usedBoundary = new Set();
+      nextBoundary.forEach((_, startV) => {
+        if (usedBoundary.has(startV)) return;
+        const loop = [];
+        let curV = startV;
+        let guard = 0;
+
+        while (curV !== undefined && !usedBoundary.has(curV) && guard < 10000) {
+          usedBoundary.add(curV);
+          loop.push(curV);
+          curV = nextBoundary.get(curV);
+          guard++;
+        }
+
+        if (curV === startV && loop.length >= 3) {
+          let cx = 0, cy = 0, cz = 0;
+          for (const vid of loop) {
+            cx += vertCoords[vid * 3];
+            cy += vertCoords[vid * 3 + 1];
+            cz += vertCoords[vid * 3 + 2];
+          }
+          const centerId = vertCoords.length / 3;
+          vertCoords.push(cx / loop.length, cy / loop.length, cz / loop.length);
+
+          for (let i = 0; i < loop.length; i++) {
+            triangles.push([centerId, loop[i], loop[(i + 1) % loop.length]]);
+          }
+          holesCapped++;
+        }
+      });
+
+      // Step 4: Verify outward normal orientation per closed shell using signed volume
+      edgeMap = buildEdgeMap(triangles);
+      const volVisited = new Uint8Array(triangles.length);
+
+      for (let start = 0; start < triangles.length; start++) {
+        if (volVisited[start]) continue;
+        volVisited[start] = 1;
+        const queue = [start];
+        const component = [];
+        let signedVol6 = 0;
+
+        while (queue.length > 0) {
+          const tIdx = queue.pop();
+          component.push(tIdx);
+          const [i0, i1, i2] = triangles[tIdx];
+
+          const x0 = vertCoords[i0 * 3], y0 = vertCoords[i0 * 3 + 1], z0 = vertCoords[i0 * 3 + 2];
+          const x1 = vertCoords[i1 * 3], y1 = vertCoords[i1 * 3 + 1], z1 = vertCoords[i1 * 3 + 2];
+          const x2 = vertCoords[i2 * 3], y2 = vertCoords[i2 * 3 + 1], z2 = vertCoords[i2 * 3 + 2];
+
+          signedVol6 +=
+            x0 * (y1 * z2 - y2 * z1) -
+            y0 * (x1 * z2 - x2 * z1) +
+            z0 * (x1 * y2 - x2 * y1);
+
+          const tri = triangles[tIdx];
+          for (let k = 0; k < 3; k++) {
+            const a = tri[k];
+            const b = tri[(k + 1) % 3];
+            const peers = edgeMap.get(a < b ? `${a}_${b}` : `${b}_${a}`);
+            if (!peers) continue;
+            for (const p of peers) {
+              if (!volVisited[p.t]) {
+                volVisited[p.t] = 1;
+                queue.push(p.t);
+              }
+            }
+          }
+        }
+
+        if (signedVol6 < 0) {
+          normalsFixed = true;
+          for (const tIdx of component) {
+            const tri = triangles[tIdx];
+            const tmp = tri[1]; tri[1] = tri[2]; tri[2] = tmp;
+          }
+        }
+      }
+
+      // Step 5: Final manifold audit
+      const finalEdges = buildEdgeMap(triangles);
+      let boundaryEdges = 0;
+      let nonManifoldEdges = 0;
+      finalEdges.forEach(list => {
+        if (list.length === 1) boundaryEdges++;
+        else if (list.length > 2) nonManifoldEdges++;
+      });
+
+      // Step 6: Convert Three.js Y-up to slicer Z-up: (x, y, z) -> (x, -z, y)
+      let minX = Infinity, maxX = -Infinity;
+      let minY = Infinity, maxY = -Infinity;
+      let minZ = Infinity, maxZ = -Infinity;
+
+      for (let i = 0; i < vertCoords.length; i += 3) {
+        const sx = vertCoords[i];
+        const sy = -vertCoords[i + 2];
+        const sz = vertCoords[i + 1];
+        vertCoords[i]     = sx;
+        vertCoords[i + 1] = sy;
+        vertCoords[i + 2] = sz;
+
+        if (sx < minX) minX = sx; if (sx > maxX) maxX = sx;
+        if (sy < minY) minY = sy; if (sy > maxY) maxY = sy;
+        if (sz < minZ) minZ = sz; if (sz > maxZ) maxZ = sz;
+      }
+
+      const dx = maxX - minX;
+      const dy = maxY - minY;
+      const dz = maxZ - minZ;
+      const mmScale = targetMaxMm / Math.max(dx, dy, dz, 1e-5);
+      const cx = (minX + maxX) * 0.5;
+      const cy = (minY + maxY) * 0.5;
+
+      for (let i = 0; i < vertCoords.length; i += 3) {
+        vertCoords[i]     = (vertCoords[i]     - cx)   * mmScale;
+        vertCoords[i + 1] = (vertCoords[i + 1] - cy)   * mmScale;
+        vertCoords[i + 2] = (vertCoords[i + 2] - minZ) * mmScale;
+      }
+
+      const dimsMm = [
+        Math.round(dx * mmScale * 10) / 10,
+        Math.round(dy * mmScale * 10) / 10,
+        Math.round(dz * mmScale * 10) / 10
+      ];
+
+      return {
+        triangles,
+        vertCoords,
+        isWatertight: (boundaryEdges === 0 && nonManifoldEdges === 0),
+        boundaryEdges,
+        nonManifoldEdges,
+        holesCapped,
+        normalsFixed,
+        dimsMm
+      };
+    }
+
+    /** Serializes repaired triangles into a little-endian Binary STL ArrayBuffer. */
+    function buildBinarySTL(triangles, vertCoords) {
+      const triCount = triangles.length;
+      const buffer = new ArrayBuffer(84 + triCount * 50);
+      const view = new DataView(buffer);
+
+      const header = 'Model Molder - 3D Print Ready Binary STL (mm, Z-up)';
+      for (let i = 0; i < 80; i++) {
+        view.setUint8(i, i < header.length ? header.charCodeAt(i) : 0);
+      }
+      view.setUint32(80, triCount, true);
+
+      let offset = 84;
+      for (let t = 0; t < triCount; t++) {
+        const [i0, i1, i2] = triangles[t];
+        const x0 = vertCoords[i0 * 3], y0 = vertCoords[i0 * 3 + 1], z0 = vertCoords[i0 * 3 + 2];
+        const x1 = vertCoords[i1 * 3], y1 = vertCoords[i1 * 3 + 1], z1 = vertCoords[i1 * 3 + 2];
+        const x2 = vertCoords[i2 * 3], y2 = vertCoords[i2 * 3 + 1], z2 = vertCoords[i2 * 3 + 2];
+
+        const ux = x1 - x0, uy = y1 - y0, uz = z1 - z0;
+        const vx = x2 - x0, vy = y2 - y0, vz = z2 - z0;
+        let nx = uy * vz - uz * vy;
+        let ny = uz * vx - ux * vz;
+        let nz = ux * vy - uy * vx;
+        const len = Math.hypot(nx, ny, nz) || 1;
+        nx /= len; ny /= len; nz /= len;
+
+        view.setFloat32(offset, nx, true); offset += 4;
+        view.setFloat32(offset, ny, true); offset += 4;
+        view.setFloat32(offset, nz, true); offset += 4;
+
+        view.setFloat32(offset, x0, true); offset += 4;
+        view.setFloat32(offset, y0, true); offset += 4;
+        view.setFloat32(offset, z0, true); offset += 4;
+
+        view.setFloat32(offset, x1, true); offset += 4;
+        view.setFloat32(offset, y1, true); offset += 4;
+        view.setFloat32(offset, z1, true); offset += 4;
+
+        view.setFloat32(offset, x2, true); offset += 4;
+        view.setFloat32(offset, y2, true); offset += 4;
+        view.setFloat32(offset, z2, true); offset += 4;
+
+        view.setUint16(offset, 0, true); offset += 2;
+      }
+
+      return buffer;
+    }
+
+    function getTargetPrintMm() {
+      const val = parseFloat(document.getElementById('print-size-mm').value);
+      return Number.isFinite(val) ? Math.max(10, Math.min(400, val)) : 80;
+    }
+
+    function updatePrintStatus() {
+      const statusEl = document.getElementById('print-status');
+      const report = preparePrintMesh(getTargetPrintMm());
+      const dimStr = `${report.dimsMm[0]} × ${report.dimsMm[1]} × ${report.dimsMm[2]} mm`;
+
+      if (report.triangles.length === 0) {
+        statusEl.className = 'print-status warn';
+        statusEl.textContent = '⚠️ No printable triangles found.';
+        return report;
+      }
+
+      if (report.isWatertight) {
+        statusEl.className = 'print-status';
+        const notes = [];
+        if (report.holesCapped > 0) notes.push(`${report.holesCapped} hole(s) capped`);
+        if (report.normalsFixed)   notes.push('normals fixed');
+        const noteStr = notes.length ? ` (${notes.join(', ')})` : '';
+        statusEl.textContent = `✅ Watertight & Print Ready${noteStr} • ${dimStr}`;
+      } else {
+        statusEl.className = 'print-status warn';
+        statusEl.textContent = `⚠️ ${report.boundaryEdges} open / ${report.nonManifoldEdges} non-manifold edges • ${dimStr}`;
+      }
+      return report;
+    }
+
+    function downloadBlob(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    }
+
+    /* ── 8. Interaction State & Pointer Input Handlers ───────────────────── */
+    let mode       = 'elastic'; // 'elastic' | 'sculpt'
+    let brush      = 'grab';    // 'grab' | 'inflate' | 'smooth'
+    let grabRadius = 1.4;
+    let bouncy     = 8.0;
+    let damping    = 0.86;
+    let grabbing   = false;
+    let rotating   = false;
+    let autoSpin   = false;
+    let autoFloat  = true;
+    let grabVerts  = [];
+    let pendingDragEvent = null;
+    let dragRafPending   = false;
+    let prevMX = 0, prevMY = 0, startMY = 0;
+    let time = 0;
+
+    const dragPlane   = new THREE.Plane();
+    const grabPtWorld = new THREE.Vector3();
+    const mouseNDC    = new THREE.Vector2();
+    const raycaster   = new THREE.Raycaster();
+    const headRot     = { x: 0, y: 0, tx: 0, ty: 0 };
+
+    const hand      = document.getElementById('hand-cursor');
+    const svgOpen   = document.getElementById('svg-open');
+    const svgPinch  = document.getElementById('svg-pinch');
+    const promptTxt = document.getElementById('prompt-txt');
+
+    function moveCursor(e) {
+      hand.style.left = `${e.clientX}px`;
+      hand.style.top  = `${e.clientY}px`;
+      mouseNDC.x =  (e.clientX / innerWidth)  * 2 - 1;
+      mouseNDC.y = -(e.clientY / innerHeight) * 2 + 1;
+    }
+
+    window.addEventListener('pointermove', e => {
+      moveCursor(e);
+      if (grabbing) {
+        pendingDragEvent = { clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey };
+        if (!dragRafPending) {
+          dragRafPending = true;
+          requestAnimationFrame(() => {
+            dragRafPending = false;
+            if (grabbing && pendingDragEvent) {
+              doGrabMove(pendingDragEvent);
+              pendingDragEvent = null;
+            }
+          });
+        }
+      } else if (rotating) {
+        doRotate(e);
+      }
+      prevMX = e.clientX;
+      prevMY = e.clientY;
+    });
+
+    window.addEventListener('pointerdown', e => {
+      if (e.target.closest('#hud') || e.target.closest('.btn-toggle-hud')) return;
+      moveCursor(e);
+
+      if (e.button === 0) {
+        raycaster.setFromCamera(mouseNDC, camera);
+        const hits = raycaster.intersectObjects(deformable, false);
+        if (hits.length) {
+          if (brush === 'pokeball') {
+            shootPokeBall(hits[0]);
+          } else {
+            startGrab(hits[0], e);
+          }
+        } else {
+          rotating = true;
+          prevMX = e.clientX;
+          prevMY = e.clientY;
+        }
+      } else if (e.button === 2) {
+        rotating = true;
+        prevMX = e.clientX;
+        prevMY = e.clientY;
+      }
+    });
+
+    window.addEventListener('pointerup', () => {
+      if (grabbing) endGrab();
+      rotating = false;
+    });
+
+    window.addEventListener('pointercancel', () => {
+      if (grabbing) endGrab();
+      rotating = false;
+    });
+
+    window.addEventListener('contextmenu', e => e.preventDefault());
+
+    window.addEventListener('wheel', e => {
+      if (e.target.closest('#hud')) return;
+      camera.position.z = Math.max(4.5, Math.min(13, camera.position.z + e.deltaY * 0.006));
+    });
+
+    /* ── 9. Sculpting Brushes (Grab, Inflate, Smooth) ────────────────────── */
+    /** Lazily builds & caches welded vertex adjacency for the Smooth brush. */
+    function getAdjacencyData(mesh) {
+      if (mesh.geometry.userData.adj) return mesh.geometry.userData.adj;
+
+      const rest = mesh.userData.rest;
+      const idx = mesh.geometry.index;
+      const vCount = rest.length / 3;
+
+      const posMap = new Map();
+      const vertToWeld = new Int32Array(vCount);
+      const weldGroups = [];
+
+      for (let i = 0; i < vCount; i++) {
+        const key = spatialKey(rest[i * 3], rest[i * 3 + 1], rest[i * 3 + 2]);
+        let wid = posMap.get(key);
+        if (wid === undefined) {
+          wid = weldGroups.length;
+          posMap.set(key, wid);
+          weldGroups.push([]);
+        }
+        vertToWeld[i] = wid;
+        weldGroups[wid].push(i);
+      }
+
+      const neighbors = Array.from({ length: weldGroups.length }, () => new Set());
+      const triCount = idx ? idx.count / 3 : vCount / 3;
+      for (let t = 0; t < triCount; t++) {
+        const w0 = vertToWeld[idx ? idx.getX(t * 3)     : t * 3];
+        const w1 = vertToWeld[idx ? idx.getX(t * 3 + 1) : t * 3 + 1];
+        const w2 = vertToWeld[idx ? idx.getX(t * 3 + 2) : t * 3 + 2];
+        if (w0 !== w1) { neighbors[w0].add(w1); neighbors[w1].add(w0); }
+        if (w1 !== w2) { neighbors[w1].add(w2); neighbors[w2].add(w1); }
+        if (w2 !== w0) { neighbors[w2].add(w0); neighbors[w0].add(w2); }
+      }
+
+      const adj = { vertToWeld, weldGroups, neighbors };
+      mesh.geometry.userData.adj = adj;
+      return adj;
+    }
+
+    function startGrab(hit, e) {
+      grabbing = true;
+      startMY = e.clientY;
+      modelGroup.updateMatrixWorld(true);
+
+      if (mode === 'sculpt' || brush === 'smooth') {
+        pushUndoSnapshot();
+      }
+
+      grabPtWorld.copy(hit.point);
+      const camDir = new THREE.Vector3();
+      camera.getWorldDirection(camDir);
+      dragPlane.setFromNormalAndCoplanarPoint(camDir.negate(), grabPtWorld);
+
+      svgOpen.style.display = 'none';
+      svgPinch.style.display = 'block';
+      hand.classList.add('grabbing');
+      SFX.grab();
+
+      if (isDefaultModel) {
+        catFace.mouthOpen = 0.45;
+        catFace.draw();
+      }
+
+      promptTxt.textContent = brush === 'smooth'
+        ? '🧈 SMOOTHING SURFACE...'
+        : (brush === 'inflate' ? '🫧 DRAG UP/DOWN TO INFLATE!' : '🤏 STRETCH & MOLD!');
+
+      if (brush === 'smooth') {
+        applySmoothAtPoint(grabPtWorld);
+        return;
+      }
+
+      grabVerts = [];
+      const worldVert = new THREE.Vector3();
+
+      deformable.forEach(mesh => {
+        const cur = mesh.userData.cur;
+        const normAttr = mesh.geometry.attributes.normal;
+
+        // Average normals across colocated seam vertices so Inflate never splits seams
+        let avgNormals = null;
+        if (brush === 'inflate' && normAttr) {
+          avgNormals = new Map();
+          for (let i = 0; i < cur.length / 3; i++) {
+            const key = spatialKey(cur[i * 3], cur[i * 3 + 1], cur[i * 3 + 2]);
+            let acc = avgNormals.get(key);
+            if (!acc) { acc = [0, 0, 0]; avgNormals.set(key, acc); }
+            acc[0] += normAttr.getX(i);
+            acc[1] += normAttr.getY(i);
+            acc[2] += normAttr.getZ(i);
+          }
+        }
+
+        for (let i = 0; i < cur.length / 3; i++) {
+          worldVert.set(cur[i * 3], cur[i * 3 + 1], cur[i * 3 + 2]).applyMatrix4(mesh.matrixWorld);
+          const dist = worldVert.distanceTo(grabPtWorld);
+          if (dist >= grabRadius) continue;
+
+          const u = dist / grabRadius;
+          const weight = (1 - u * u) * (1 - u * u);
+
+          const normalLocal = new THREE.Vector3(0, 1, 0);
+          if (avgNormals) {
+            const acc = avgNormals.get(spatialKey(cur[i * 3], cur[i * 3 + 1], cur[i * 3 + 2]));
+            normalLocal.set(acc[0], acc[1], acc[2]).normalize();
+          }
+
+          grabVerts.push({
+            mesh,
+            i,
+            w: weight,
+            sw: worldVert.clone(),
+            sl: new THREE.Vector3(cur[i * 3], cur[i * 3 + 1], cur[i * 3 + 2]),
+            nl: normalLocal
+          });
+        }
+      });
+    }
+
+    function applySmoothAtPoint(centerWorld) {
+      const worldVert = new THREE.Vector3();
+
+      deformable.forEach(mesh => {
+        const adj = getAdjacencyData(mesh);
+        const cur = mesh.userData.cur;
+        const posAttr = mesh.geometry.attributes.position;
+        const nextBuf = new Float32Array(cur);
+        const visitedWelds = new Set();
+        let changed = false;
+
+        for (let i = 0; i < cur.length / 3; i++) {
+          const wid = adj.vertToWeld[i];
+          if (visitedWelds.has(wid)) continue;
+          visitedWelds.add(wid);
+
+          worldVert.set(cur[i * 3], cur[i * 3 + 1], cur[i * 3 + 2]).applyMatrix4(mesh.matrixWorld);
+          const dist = worldVert.distanceTo(centerWorld);
+          if (dist >= grabRadius) continue;
+
+          const nbrs = adj.neighbors[wid];
+          if (!nbrs || nbrs.size === 0) continue;
+
+          const u = dist / grabRadius;
+          const weight = (1 - u * u) * (1 - u * u) * 0.35;
+
+          let ax = 0, ay = 0, az = 0;
+          nbrs.forEach(nw => {
+            const rep = adj.weldGroups[nw][0];
+            ax += cur[rep * 3];
+            ay += cur[rep * 3 + 1];
+            az += cur[rep * 3 + 2];
+          });
+          ax /= nbrs.size;
+          ay /= nbrs.size;
+          az /= nbrs.size;
+
+          const nx = cur[i * 3]     + (ax - cur[i * 3])     * weight;
+          const ny = cur[i * 3 + 1] + (ay - cur[i * 3 + 1]) * weight;
+          const nz = cur[i * 3 + 2] + (az - cur[i * 3 + 2]) * weight;
+
+          adj.weldGroups[wid].forEach(idx => {
+            nextBuf[idx * 3]     = nx;
+            nextBuf[idx * 3 + 1] = ny;
+            nextBuf[idx * 3 + 2] = nz;
+          });
+          changed = true;
+        }
+
+        if (changed) {
+          cur.set(nextBuf);
+          for (let i = 0; i < cur.length / 3; i++) {
+            posAttr.setXYZ(i, cur[i * 3], cur[i * 3 + 1], cur[i * 3 + 2]);
+          }
+          syncMeshGeometry(mesh, true);
+        }
+      });
+    }
+
+    function doGrabMove(e) {
+      if (brush === 'smooth') {
+        raycaster.setFromCamera(mouseNDC, camera);
+        const hits = raycaster.intersectObjects(deformable, false);
+        if (hits.length) {
+          applySmoothAtPoint(hits[0].point);
+          if (Math.random() < 0.15) SFX.stretch(0.4);
+        }
+        return;
+      }
+
+      if (brush === 'inflate') {
+        const sign = e.shiftKey ? -1 : 1;
+        const amount = ((startMY - e.clientY) * 0.014) * sign;
+        if (Math.random() < 0.2) SFX.stretch(Math.abs(amount));
+
+        if (isDefaultModel) {
+          const nextOpen = Math.min(1, 0.35 + Math.abs(amount) * 0.42);
+          if (Math.abs(nextOpen - catFace.mouthOpen) > 0.04) {
+            catFace.mouthOpen = nextOpen;
+            catFace.draw();
+          }
+        }
+
+        const touched = new Set();
+        grabVerts.forEach(({ mesh, i, w, sl, nl }) => {
+          const cur = mesh.userData.cur;
+          const nx = sl.x + nl.x * amount * w;
+          const ny = sl.y + nl.y * amount * w;
+          const nz = sl.z + nl.z * amount * w;
+          cur[i * 3] = nx; cur[i * 3 + 1] = ny; cur[i * 3 + 2] = nz;
+          mesh.geometry.attributes.position.setXYZ(i, nx, ny, nz);
+          touched.add(mesh);
+        });
+        touched.forEach(mesh => syncMeshGeometry(mesh, false));
+        return;
+      }
+
+      // Default Grab / Stretch along the camera-facing drag plane
+      raycaster.setFromCamera(mouseNDC, camera);
+      const planeHit = new THREE.Vector3();
+      if (!raycaster.ray.intersectPlane(dragPlane, planeHit)) return;
+
+      const delta = planeHit.clone().sub(grabPtWorld);
+      const dist = delta.length();
+      if (Math.random() < 0.2) SFX.stretch(dist);
+
+      if (isDefaultModel) {
+        const nextOpen = Math.min(1, 0.35 + dist * 0.42);
+        if (Math.abs(nextOpen - catFace.mouthOpen) > 0.04) {
+          catFace.mouthOpen = nextOpen;
+          catFace.draw();
+        }
+      }
+
+      // Precompute one inverse matrix per touched mesh instead of per vertex
+      const invByMesh = new Map();
+      const newWorld = new THREE.Vector3();
+      const touched = new Set();
+
+      for (let g = 0; g < grabVerts.length; g++) {
+        const { mesh, i, w, sw } = grabVerts[g];
+        let invMatrix = invByMesh.get(mesh);
+        if (!invMatrix) {
+          invMatrix = new THREE.Matrix4().copy(mesh.matrixWorld).invert();
+          invByMesh.set(mesh, invMatrix);
+        }
+        newWorld.copy(sw).addScaledVector(delta, w).applyMatrix4(invMatrix);
+        const cur = mesh.userData.cur;
+        cur[i * 3] = newWorld.x; cur[i * 3 + 1] = newWorld.y; cur[i * 3 + 2] = newWorld.z;
+        mesh.geometry.attributes.position.setXYZ(i, newWorld.x, newWorld.y, newWorld.z);
+        touched.add(mesh);
+      }
+      touched.forEach(mesh => syncMeshGeometry(mesh, false));
+    }
+
+    function endGrab() {
+      grabbing = false;
+      pendingDragEvent = null;
+      hand.classList.remove('grabbing');
+      svgOpen.style.display = 'block';
+      svgPinch.style.display = 'none';
+
+      if (mode === 'elastic' && brush !== 'smooth') {
+        SFX.boing();
+        promptTxt.textContent = '🌀 BOING!!';
+        grabVerts.forEach(({ mesh, i }) => {
+          const cur = mesh.userData.cur;
+          const rest = mesh.userData.rest;
+          const vel = mesh.userData.vel;
+          vel[i * 3]     = -(cur[i * 3]     - rest[i * 3])     * 2.5;
+          vel[i * 3 + 1] = -(cur[i * 3 + 1] - rest[i * 3 + 1]) * 2.5;
+          vel[i * 3 + 2] = -(cur[i * 3 + 2] - rest[i * 3 + 2]) * 2.5;
+          mesh.userData.osc = true;
+        });
+
+        setTimeout(() => {
+          if (isDefaultModel) {
+            catFace.mouthOpen = 0;
+            catFace._blink();
+          }
+          SFX.pop();
+          promptTxt.textContent = '✨ GRAB & DRAG TO MOLD!';
+        }, 440);
+      } else {
+        promptTxt.textContent = '🗿 SCULPTED! READY TO EXPORT OR PRESS R TO RESET.';
+        if (isDefaultModel) {
+          catFace.mouthOpen = 0.15;
+          catFace.draw();
+        }
+        deformable.forEach(mesh => {
+          mesh.geometry.computeBoundingBox();
+          mesh.geometry.computeBoundingSphere();
+        });
+        updatePrintStatus();
+      }
+      grabVerts = [];
+    }
+
+    function doRotate(e) {
+      headRot.ty += (e.clientX - prevMX) * 0.009;
+      headRot.tx += (e.clientY - prevMY) * 0.009;
+      headRot.tx = Math.max(-0.85, Math.min(0.85, headRot.tx));
+      prevMX = e.clientX;
+      prevMY = e.clientY;
+    }
+
+    /* ── 10. Elastic Spring Physics Simulation ───────────────────────────── */
+    function tickPhysics(dt) {
+      if (mode !== 'elastic') return;
+
+      deformable.forEach(mesh => {
+        if (!mesh.userData.osc) return;
+
+        const pos = mesh.geometry.attributes.position;
+        const cur = mesh.userData.cur;
+        const rest = mesh.userData.rest;
+        const vel = mesh.userData.vel;
+        const k = melting ? 0 : bouncy * 14;
+        const c = (1 - damping) * 48;
+        let motion = 0;
+
+        for (let i = 0; i < cur.length / 3; i++) {
+          const dx = cur[i * 3]     - rest[i * 3];
+          const dy = cur[i * 3 + 1] - rest[i * 3 + 1];
+          const dz = cur[i * 3 + 2] - rest[i * 3 + 2];
+
+          const dispSum = Math.abs(dx) + Math.abs(dy) + Math.abs(dz);
+          const velSum  = Math.abs(vel[i * 3]) + Math.abs(vel[i * 3 + 1]) + Math.abs(vel[i * 3 + 2]);
+          if (!melting && dispSum < 0.0005 && velSum < 0.0005) continue;
+
+          vel[i * 3]     = (vel[i * 3]     + (-k * dx - c * vel[i * 3])     * dt) * damping;
+          vel[i * 3 + 1] = (vel[i * 3 + 1] + (-k * dy - c * vel[i * 3 + 1]) * dt) * damping;
+          vel[i * 3 + 2] = (vel[i * 3 + 2] + (-k * dz - c * vel[i * 3 + 2]) * dt) * damping;
+
+          if (melting) {
+            // Gentle downward gravity when melting
+            vel[i * 3 + 1] -= 5.5 * dt;
+          }
+
+          cur[i * 3]     += vel[i * 3]     * dt;
+          cur[i * 3 + 1] += vel[i * 3 + 1] * dt;
+          cur[i * 3 + 2] += vel[i * 3 + 2] * dt;
+
+          // Floor collision & radial puddle spread at initial bounding box minY
+          if (melting && cur[i * 3 + 1] <= meltFloorY) {
+            cur[i * 3 + 1] = meltFloorY;
+            if (vel[i * 3 + 1] < 0) vel[i * 3 + 1] = 0;
+            const rx = cur[i * 3];
+            const rz = cur[i * 3 + 2];
+            const rLen = Math.hypot(rx, rz) || 0.001;
+            const spread = 0.85 * dt;
+            cur[i * 3]     += (rx / rLen) * spread;
+            cur[i * 3 + 2] += (rz / rLen) * spread;
+          }
+
+          pos.setXYZ(i, cur[i * 3], cur[i * 3 + 1], cur[i * 3 + 2]);
+          motion += Math.abs(vel[i * 3]) + Math.abs(vel[i * 3 + 1]) + Math.abs(vel[i * 3 + 2]);
+        }
+
+        if (!melting && motion < 0.004) {
+          for (let i = 0; i < cur.length / 3; i++) {
+            cur[i * 3] = rest[i * 3]; cur[i * 3 + 1] = rest[i * 3 + 1]; cur[i * 3 + 2] = rest[i * 3 + 2];
+            vel[i * 3] = vel[i * 3 + 1] = vel[i * 3 + 2] = 0;
+            pos.setXYZ(i, rest[i * 3], rest[i * 3 + 1], rest[i * 3 + 2]);
+          }
+          mesh.userData.osc = false;
+          syncMeshGeometry(mesh, true);
+        } else {
+          syncMeshGeometry(mesh, false);
+        }
+      });
+    }
+
+    /* ── 11. Model Reset & Warp Presets ──────────────────────────────────── */
+    function resetModel(audio = true, saveUndo = false) {
+      if (saveUndo) pushUndoSnapshot();
+      if (audio) SFX.chime();
+
+      deformable.forEach(mesh => {
+        if (mesh.userData.initialRest) {
+          mesh.userData.rest.set(mesh.userData.initialRest);
+        }
+        const pos = mesh.geometry.attributes.position;
+        const cur = mesh.userData.cur;
+        const rest = mesh.userData.rest;
+        const vel = mesh.userData.vel;
+
+        for (let i = 0; i < cur.length / 3; i++) {
+          cur[i * 3] = rest[i * 3]; cur[i * 3 + 1] = rest[i * 3 + 1]; cur[i * 3 + 2] = rest[i * 3 + 2];
+          vel[i * 3] = vel[i * 3 + 1] = vel[i * 3 + 2] = 0;
+          pos.setXYZ(i, rest[i * 3], rest[i * 3 + 1], rest[i * 3 + 2]);
+        }
+        mesh.userData.osc = false;
+        syncMeshGeometry(mesh, true);
+      });
+
+      headRot.tx = headRot.ty = 0;
+      if (isDefaultModel) {
+        catFace.expr = 'happy';
+        catFace.mouthOpen = 0;
+        catFace.draw();
+        document.querySelectorAll('.btn-expr').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.expr === 'happy');
+        });
+      }
+
+      updatePrintStatus();
+      promptTxt.textContent = '✨ MODEL RESTORED! GRAB & MOLD!';
+    }
+
+    function applyPreset(type) {
+      pushUndoSnapshot();
+      resetModel(false, false);
+      SFX.boing();
+
+      const phase = Math.random() * 6.28;
+      deformable.forEach(mesh => {
+        if (mesh.userData.initialRest) {
+          mesh.userData.rest.set(mesh.userData.initialRest);
+        }
+        const pos = mesh.geometry.attributes.position;
+        const cur = mesh.userData.cur;
+
+        for (let i = 0; i < cur.length / 3; i++) {
+          let x = cur[i * 3];
+          let y = cur[i * 3 + 1];
+          let z = cur[i * 3 + 2];
+
+          if (type === 'chubby') {
+            if (Math.abs(y) < 1.3) x += Math.sign(x) * 1.1 * Math.exp(-Math.pow((y + 0.2) / 0.6, 2));
+          } else if (type === 'bigears') {
+            if (isDefaultModel && (mesh === defaultLeftEar || mesh === defaultRightEar)) {
+              y *= 2.5;
+            } else if (!isDefaultModel && y > 0.4) {
+              y += Math.pow(y - 0.4, 1.2) * 1.4;
+            }
+          } else if (type === 'chin') {
+            if (y < -0.6) { y -= 1.1; z += 0.55; }
+          } else if (type === 'flat') {
+            y *= 0.28;
+            x *= 1.6;
+          } else if (type === 'tall') {
+            if (y > 0.3) y += Math.pow(y, 1.5) * 1.2;
+          } else if (type === 'wide') {
+            x *= 1.85;
+            y *= 0.82;
+          } else if (type === 'derp') {
+            // Deterministic spatial wave so welded seam vertices move together
+            const wx = x, wy = y, wz = z;
+            x += Math.sin(wy * 2.4 + wz * 1.7 + phase) * 0.55;
+            y += Math.cos(wx * 2.2 + wz * 1.9 + phase) * 0.50;
+            z += Math.sin(wx * 1.8 - wy * 2.1 + phase) * 0.45;
+          }
+
+          cur[i * 3] = x; cur[i * 3 + 1] = y; cur[i * 3 + 2] = z;
+          pos.setXYZ(i, x, y, z);
+        }
+        syncMeshGeometry(mesh, true);
+      });
+
+      if (type === 'derp' && isDefaultModel) {
+        const exprs = ['shocked', 'sleepy', 'crying', 'love', 'wink'];
+        const pick = exprs[Math.floor(Math.random() * exprs.length)];
+        catFace.expr = pick;
+        catFace.draw();
+        document.querySelectorAll('.btn-expr').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.expr === pick);
+        });
+      }
+
+      updatePrintStatus();
+      promptTxt.textContent = `🌀 PRESET "${type.toUpperCase()}" APPLIED!`;
+    }
+
+    /* ── 12. HUD Controls & Export Wiring ────────────────────────────────── */
+    document.getElementById('btn-close').onclick = () => {
+      document.getElementById('hud').classList.add('collapsed');
+      document.getElementById('btn-open').style.display = 'flex';
+    };
+    document.getElementById('btn-open').onclick = () => {
+      document.getElementById('hud').classList.remove('collapsed');
+      document.getElementById('btn-open').style.display = 'none';
+    };
+
+    // File Upload & Drag-and-Drop
+    const glbInput = document.getElementById('glb-input');
+    document.getElementById('btn-upload-glb').onclick = () => glbInput.click();
+    glbInput.onchange = (e) => {
+      if (e.target.files && e.target.files[0]) {
+        handleModelFiles(e.target.files);
+        glbInput.value = '';
+        glbInput.value = '';
+      }
+    };
+
+    document.getElementById('btn-default-model').onclick = () => {
+      loadDefaultModel();
+      SFX.chime();
+    };
+
+    const dropOverlay = document.getElementById('drop-overlay');
+    let dragCounter = 0;
+    window.addEventListener('dragenter', e => {
+      e.preventDefault();
+      dragCounter++;
+      dropOverlay.classList.add('active');
+    });
+    window.addEventListener('dragover', e => e.preventDefault());
+    window.addEventListener('dragleave', e => {
+      e.preventDefault();
+      dragCounter--;
+      if (dragCounter <= 0) {
+        dragCounter = 0;
+        dropOverlay.classList.remove('active');
+      }
+    });
+    window.addEventListener('drop', e => {
+      e.preventDefault();
+      dragCounter = 0;
+      dropOverlay.classList.remove('active');
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+        handleModelFiles(e.dataTransfer.files);
+      }
+    });
+
+    // Mode & Brush Toggles
+    function setMode(nextMode) {
+      if (nextMode === 'elastic' && mode === 'sculpt') {
+        // Sync Clay Sculpt edits into rest positions so they become the new home shape
+        deformable.forEach(mesh => {
+          mesh.userData.rest.set(mesh.userData.cur);
+          mesh.userData.vel.fill(0);
+          mesh.userData.osc = false;
+        });
+      }
+      mode = nextMode;
+      document.getElementById('m-elastic').classList.toggle('active', mode === 'elastic');
+      document.getElementById('m-sculpt').classList.toggle('active', mode === 'sculpt');
+      promptTxt.textContent = mode === 'elastic'
+        ? '🎈 ELASTIC MODE: PULL & BOING!'
+        : '🗿 SCULPT MODE: WARPS STAY!';
+    }
+    document.getElementById('m-elastic').onclick = () => setMode('elastic');
+    document.getElementById('m-sculpt').onclick  = () => setMode('sculpt');
+
+    function setBrush(nextBrush) {
+      brush = nextBrush;
+      document.getElementById('b-grab').classList.toggle('active', brush === 'grab');
+      document.getElementById('b-inflate').classList.toggle('active', brush === 'inflate');
+      document.getElementById('b-smooth').classList.toggle('active', brush === 'smooth');
+      document.getElementById('b-pokeball').classList.toggle('active', brush === 'pokeball');
+      if (brush === 'smooth' && mode === 'elastic') setMode('sculpt');
+    }
+    document.getElementById('b-grab').onclick     = () => setBrush('grab');
+    document.getElementById('b-inflate').onclick  = () => setBrush('inflate');
+    document.getElementById('b-smooth').onclick   = () => setBrush('smooth');
+    document.getElementById('b-pokeball').onclick = () => setBrush('pokeball');
+
+    /* ── 10b. Playful Physics Toys (Jiggle, Melt, Poke Ball) ──────────── */
+    let melting = false;
+    let meltFloorY = -1.5;
+    const activePokeBalls = [];
+    const activeRipples = [];
+    const pokeBallRadius = 0.16;
+    const pokeBallGeom = new THREE.SphereGeometry(pokeBallRadius, 16, 16);
+    const pokeRaycaster = new THREE.Raycaster();
+    const pokeColors = [0xef4444, 0xf59e0b, 0x10b981, 0x3b82f6, 0xec4899];
+
+    /** Locks the current deformed/sculpted pose as the new Elastic Boing rest shape. */
+    function pinCurrentPose() {
+      deformable.forEach(mesh => {
+        mesh.userData.rest.set(mesh.userData.cur);
+        mesh.userData.vel.fill(0);
+        mesh.userData.osc = false;
+      });
+      SFX.chime();
+      promptTxt.textContent = '📌 POSE PINNED AS NEW HOME SHAPE!';
+    }
+
+    /** Restores the original unedited rest positions so pinned stretches boing back. */
+    function unpinPose() {
+      deformable.forEach(mesh => {
+        if (mesh.userData.initialRest) {
+          mesh.userData.rest.set(mesh.userData.initialRest);
+        }
+        mesh.userData.osc = true;
+      });
+      SFX.boing();
+      promptTxt.textContent = '🧹 UNPINNED — BOINGING BACK TO ORIGINAL!';
+    }
+
+    document.getElementById('btn-pin').onclick = pinCurrentPose;
+    document.getElementById('btn-unpin').onclick = unpinPose;
+
+    document.getElementById('btn-melt').onclick = () => {
+      melting = !melting;
+      if (melting) {
+        const box = new THREE.Box3().setFromObject(modelGroup);
+        meltFloorY = box.min.y;
+      }
+      deformable.forEach(m => { m.userData.osc = true; });
+      const btn = document.getElementById('btn-melt');
+      btn.textContent = melting ? '🫠 Melt: ON' : '🫠 Melt: OFF';
+      btn.classList.toggle('active', melting);
+    };
+
+    /** Shoots a colorful 3D bouncy sphere from the camera toward a raycast hit. */
+    function shootPokeBall(hit) {
+      const color = pokeColors[Math.floor(Math.random() * pokeColors.length)];
+      const mat = new THREE.MeshStandardMaterial({
+        color,
+        roughness: 0.25,
+        metalness: 0.1,
+        transparent: true,
+        opacity: 1.0
+      });
+      const ball = new THREE.Mesh(pokeBallGeom, mat);
+      const startPos = camera.position.clone().lerp(hit.point, 0.12);
+      startPos.y -= 0.15;
+      ball.position.copy(startPos);
+      scene.add(ball);
+
+      const targetNormal = hit.face
+        ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize()
+        : camera.position.clone().sub(hit.point).normalize();
+      if (targetNormal.dot(hit.point.clone().sub(startPos)) > 0) targetNormal.negate();
+
+      activePokeBalls.push({
+        mesh: ball,
+        startPos,
+        targetPoint: hit.point.clone(),
+        targetNormal,
+        endPos: hit.point.clone().addScaledVector(targetNormal, pokeBallRadius),
+        state: 'flying',
+        progress: 0,
+        vel: new THREE.Vector3(),
+        spin: new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14),
+        fadeTimer: 0
+      });
+    }
+
+    /** Updates two-phase Poke Balls (Approach -> Rebound) and Jell-O ripples. */
+    function updatePokeBalls(dt) {
+      for (let idx = activePokeBalls.length - 1; idx >= 0; idx--) {
+        const b = activePokeBalls[idx];
+        if (b.state === 'flying') {
+          b.progress += dt * 4.5;
+          const t = Math.min(b.progress, 1.0);
+          b.mesh.position.lerpVectors(b.startPos, b.endPos, t);
+
+          if (b.progress >= 1.0) {
+            b.state = 'bouncing';
+
+            // Spawn high-amplitude Jell-O ripple shockwave (~2s)
+            activeRipples.push({
+              origin: b.targetPoint.clone(),
+              time: 0,
+              speed: 3.5,
+              amplitude: 1.8,
+              wavelength: 1.2
+            });
+
+            // Immediate heavy inward punch within brushRadius * 1.5
+            const punchRadius = brushRadius * 1.5;
+            const impactForce = 12.0;
+            deformable.forEach(mesh => {
+              const localPt = mesh.worldToLocal(b.targetPoint.clone());
+              const localNorm = b.targetNormal.clone().transformDirection(mesh.matrixWorld.clone().invert()).normalize();
+              const cur = mesh.userData.cur;
+              const vel = mesh.userData.vel;
+              mesh.userData.osc = true;
+              for (let i = 0; i < cur.length / 3; i++) {
+                const dx = cur[i * 3]     - localPt.x;
+                const dy = cur[i * 3 + 1] - localPt.y;
+                const dz = cur[i * 3 + 2] - localPt.z;
+                const dist = Math.hypot(dx, dy, dz);
+                if (dist < punchRadius) {
+                  const falloff = Math.pow(1 - dist / punchRadius, 1.5);
+                  vel[i * 3]     -= localNorm.x * impactForce * falloff;
+                  vel[i * 3 + 1] -= localNorm.y * impactForce * falloff;
+                  vel[i * 3 + 2] -= localNorm.z * impactForce * falloff;
+                }
+              }
+            });
+
+            SFX.boing();
+            // Rebound outward toward the viewer with slight sideways/upward pop
+            b.vel.copy(b.targetNormal).multiplyScalar(5.0);
+            b.vel.x += (Math.random() - 0.5) * 2.0;
+            b.vel.y += 3.0;
+          }
+        } else {
+          b.vel.y -= 15.0 * dt;
+          b.mesh.position.addScaledVector(b.vel, dt);
+          b.mesh.rotation.x += b.spin.x * dt;
+          b.mesh.rotation.y += b.spin.y * dt;
+          b.mesh.rotation.z += b.spin.z * dt;
+          b.fadeTimer += dt;
+          b.mesh.material.opacity = Math.max(0, 1 - b.fadeTimer / 1.5);
+          if (b.fadeTimer >= 1.5) {
+            scene.remove(b.mesh);
+            b.mesh.material.dispose();
+            activePokeBalls.splice(idx, 1);
+          }
+        }
+      }
+
+      // Advance active Jell-O ripple shockwaves
+      for (let rIdx = activeRipples.length - 1; rIdx >= 0; rIdx--) {
+        const ripple = activeRipples[rIdx];
+        ripple.time += dt;
+        if (ripple.time > 2.0) {
+          activeRipples.splice(rIdx, 1);
+          continue;
+        }
+        const waveFront = ripple.time * ripple.speed;
+        const decay = Math.exp(-ripple.time * 1.6);
+
+        deformable.forEach(mesh => {
+          const localOrigin = mesh.worldToLocal(ripple.origin.clone());
+          const rest = mesh.userData.rest;
+          const vel = mesh.userData.vel;
+          const normAttr = mesh.geometry.attributes.normal;
+          mesh.userData.osc = true;
+
+          for (let i = 0; i < rest.length / 3; i++) {
+            const dx = rest[i * 3]     - localOrigin.x;
+            const dy = rest[i * 3 + 1] - localOrigin.y;
+            const dz = rest[i * 3 + 2] - localOrigin.z;
+            const dist = Math.hypot(dx, dy, dz);
+            if (Math.abs(dist - waveFront) < ripple.wavelength) {
+              const waveForce = Math.sin(((dist - waveFront) / ripple.wavelength) * Math.PI) * ripple.amplitude * decay;
+              const nx = normAttr ? normAttr.getX(i) : 0;
+              const ny = normAttr ? normAttr.getY(i) : 1;
+              const nz = normAttr ? normAttr.getZ(i) : 0;
+              vel[i * 3]     += nx * waveForce * 40 * dt;
+              vel[i * 3 + 1] += ny * waveForce * 40 * dt;
+              vel[i * 3 + 2] += nz * waveForce * 40 * dt;
+            }
+          }
+        });
+      }
+    }
+
+    // Actions & Sliders
+    document.getElementById('btn-reset').onclick     = () => resetModel(true, true);
+    document.getElementById('btn-undo').onclick      = () => performUndo();
+    document.getElementById('btn-subdivide').onclick = () => subdivideAllMeshes();
+    document.getElementById('btn-optimize').onclick  = () => optimizeAllMeshes();
+
+    const slR = document.getElementById('s-radius'), vR = document.getElementById('v-radius');
+    const slB = document.getElementById('s-bounce'), vB = document.getElementById('v-bounce');
+    const slD = document.getElementById('s-damp'),   vD = document.getElementById('v-damp');
+    slR.oninput = e => { grabRadius = +e.target.value; vR.textContent = grabRadius.toFixed(1); };
+    slB.oninput = e => { bouncy     = +e.target.value; vB.textContent = bouncy.toFixed(1); };
+    slD.oninput = e => { damping    = +e.target.value; vD.textContent = damping.toFixed(2); };
+
+    // Presets
+    document.getElementById('p-normal').onclick  = () => resetModel(true, true);
+    document.getElementById('p-chubby').onclick  = () => applyPreset('chubby');
+    document.getElementById('p-bigears').onclick = () => applyPreset('bigears');
+    document.getElementById('p-chin').onclick    = () => applyPreset('chin');
+    document.getElementById('p-flat').onclick    = () => applyPreset('flat');
+    document.getElementById('p-tall').onclick    = () => applyPreset('tall');
+    document.getElementById('p-wide').onclick    = () => applyPreset('wide');
+    document.getElementById('p-derp').onclick    = () => applyPreset('derp');
+
+    // Face Expressions
+    document.querySelectorAll('.btn-expr').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('.btn-expr').forEach(x => x.classList.remove('active'));
+        btn.classList.add('active');
+        catFace.expr = btn.dataset.expr;
+        catFace.draw();
+        SFX.pop();
+      };
+    });
+
+    // 3D Print & Save Exports
+    document.getElementById('btn-check-print').onclick = () => {
+      const rep = updatePrintStatus();
+      SFX.pop();
+      promptTxt.textContent = rep.isWatertight
+        ? `✅ PRINT READY: ${rep.dimsMm[0]}×${rep.dimsMm[1]}×${rep.dimsMm[2]} MM!`
+        : `⚠️ ${rep.boundaryEdges} OPEN / ${rep.nonManifoldEdges} NON-MANIFOLD EDGES`;
+    };
+    document.getElementById('print-size-mm').onchange = () => updatePrintStatus();
+
+    document.getElementById('btn-export-stl').onclick = () => {
+      const report = updatePrintStatus();
+      if (!report.triangles.length) {
+        promptTxt.textContent = '⚠️ NOTHING TO EXPORT!';
+        return;
+      }
+      const stlBuffer = buildBinarySTL(report.triangles, report.vertCoords);
+      const filename = isDefaultModel ? 'model-molder.stl' : `${activeModelName}-molded.stl`;
+      downloadBlob(new Blob([stlBuffer], { type: 'application/octet-stream' }), filename);
+      SFX.chime();
+      promptTxt.textContent = `🖨️ SAVED "${filename}" (${report.dimsMm[2]}mm TALL)!`;
+    };
+
+    document.getElementById('btn-export-glb').onclick = () => {
+      if (!THREE.GLTFExporter) {
+        promptTxt.textContent = '⚠️ GLTF EXPORTER UNAVAILABLE';
+        return;
+      }
+      const exporter = new THREE.GLTFExporter();
+      const savedPos = modelGroup.position.clone();
+      const savedRot = modelGroup.rotation.clone();
+      try {
+        // Export without idle floating bob/rotation
+        modelGroup.position.set(0, 0, 0);
+        modelGroup.rotation.set(0, 0, 0);
+        modelGroup.updateMatrixWorld(true);
+
+        exporter.parse(modelGroup, (result) => {
+          const filename = isDefaultModel ? 'model-molder.glb' : `${activeModelName}-molded.glb`;
+          if (result instanceof ArrayBuffer) {
+            downloadBlob(new Blob([result], { type: 'model/gltf-binary' }), filename);
+          } else {
+            downloadBlob(new Blob([JSON.stringify(result)], { type: 'application/json' }), filename.replace(/\.glb$/, '.gltf'));
+          }
+          SFX.chime();
+          promptTxt.textContent = `💾 SAVED "${filename}"!`;
+        }, { binary: true });
+      } finally {
+        modelGroup.position.copy(savedPos);
+        modelGroup.rotation.copy(savedRot);
+        modelGroup.updateMatrixWorld(true);
+      }
+    };
+
+    // Scene Theme, Audio, Spin & Snapshot
+    const themes = [
+      { n: 'Navy',   bg: 0x08111e },
+      { n: 'Dark',   bg: 0x04050c },
+      { n: 'Violet', bg: 0x1a072b },
+      { n: 'Pastel', bg: 0xffdbf0 }
+    ];
+    let themeIdx = 0;
+    document.getElementById('btn-theme').onclick = () => {
+      themeIdx = (themeIdx + 1) % themes.length;
+      scene.background.setHex(themes[themeIdx].bg);
+      document.getElementById('btn-theme').textContent = `🎨 ${themes[themeIdx].n}`;
+    };
+
+    document.getElementById('btn-audio').onclick = () => {
+      SFX.enabled = !SFX.enabled;
+      document.getElementById('btn-audio').textContent = SFX.enabled ? '🔊 Sound' : '🔇 Muted';
+    };
+
+    document.getElementById('btn-spin').onclick = () => {
+      autoSpin = !autoSpin;
+      document.getElementById('btn-spin').textContent = autoSpin ? '🔄 Spinning' : '🔄 Spin';
+    };
+
+    document.getElementById('btn-float').onclick = () => {
+      autoFloat = !autoFloat;
+      document.getElementById('btn-float').textContent = autoFloat ? '🌊 Float: ON' : '🌊 Float: OFF';
+    };
+
+    document.getElementById('btn-snap').onclick = () => {
+      const fl = document.getElementById('flash');
+      fl.style.opacity = '0.85';
+      setTimeout(() => { fl.style.opacity = '0'; }, 280);
+      SFX.chime();
+      if (stereoMode !== 'off') {
+        camera.updateMatrixWorld();
+        updateOffAxisStereoCamera(camera);
+        renderer.setRenderTarget(stereoTargetL);
+        renderer.render(scene, stereoCam.cameraL);
+        renderer.setRenderTarget(stereoTargetR);
+        renderer.render(scene, stereoCam.cameraR);
+        renderer.setRenderTarget(null);
+        renderer.render(stereoScene, stereoOrthoCam);
+      } else {
+        renderer.render(scene, camera);
+      }
+
+      const link = document.createElement('a');
+      link.download = `${activeModelName || 'model-molder'}.png`;
+      link.href = renderer.domElement.toDataURL('image/png');
+      link.click();
+    };
+
+    // Keyboard Shortcuts
+    window.addEventListener('keydown', e => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+      const k = e.key.toLowerCase();
+      if (k === 'r') { e.preventDefault(); resetModel(true, true); }
+      else if (e.code === 'Space') { e.preventDefault(); pinCurrentPose(); }
+      else if (k === 'e') setMode(mode === 'elastic' ? 'sculpt' : 'elastic');
+      else if (k === 'z') performUndo();
+      else if (k === 'm') document.getElementById('btn-audio').click();
+      else if (k === 'c') document.getElementById('btn-snap').click();
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+      if (typeof resizeStereoTargets === 'function') resizeStereoTargets(innerWidth, innerHeight);
+    });
+
+    /* ── 12b. Stereoscopic 3D Rendering (Upgraded Anaglyph 3D) ──────────
+     * Off-axis asymmetric camera frustums with convergence (pop-out) control,
+     * bounding-box-scaled eye separation, Dubois / Optimized Half-Color
+     * anaglyph matrices, and crosstalk reduction.
+     * ─────────────────────────────────────────────────────────────────── */
+    let stereoMode = 'off'; // 'off' | 'anaglyph'
+    let anaglyphPreset = 'red-cyan';
+    let anaglyphMatrix = 'dubois'; // 'dubois' | 'half-color' | 'standard'
+    let anaglyphSwap = false;
+    let eyeSepBase = 0.06;
+    let convergenceOffset = 0.35;
+    let crosstalkReduction = 0.15;
+    let importScale = 1.0;
+
+    const ANAGLYPH_PRESETS = {
+      'red-cyan':      { labelA: 'Red',   labelB: 'Cyan',    colA: new THREE.Vector3(1, 0, 0),    colB: new THREE.Vector3(0, 1, 1) },
+      'red-blue':      { labelA: 'Red',   labelB: 'Blue',    colA: new THREE.Vector3(1, 0, 0),    colB: new THREE.Vector3(0, 0, 1) },
+      'green-magenta': { labelA: 'Green', labelB: 'Magenta', colA: new THREE.Vector3(0, 1, 0),    colB: new THREE.Vector3(1, 0, 1) },
+      'amber-blue':    { labelA: 'Amber', labelB: 'Blue',    colA: new THREE.Vector3(1, 0.75, 0), colB: new THREE.Vector3(0, 0.25, 1) }
+    };
+
+    const stereoCam = new THREE.StereoCamera();
+    const _stereoBox = new THREE.Box3();
+    const _stereoSize = new THREE.Vector3();
+    const _stereoCenter = new THREE.Vector3();
+    const _eyeOffset = new THREE.Vector3();
+
+    function updateOffAxisStereoCamera(cam) {
+      let modelScale = 1.5;
+      _stereoCenter.set(0, 0, 0);
+      if (modelGroup && modelGroup.children.length > 0) {
+        _stereoBox.setFromObject(modelGroup);
+        _stereoBox.getSize(_stereoSize);
+        _stereoBox.getCenter(_stereoCenter);
+        modelScale = Math.max(0.5, _stereoSize.length() * 0.5);
+      }
+
+      const effectiveEyeSep = eyeSepBase * modelScale;
+      const distToCenter = Math.max(cam.near + 0.1, cam.position.distanceTo(_stereoCenter));
+      const focalLength = Math.max(cam.near + 0.2, distToCenter + convergenceOffset * modelScale);
+
+      const fovRad = THREE.MathUtils.degToRad(cam.fov) / cam.zoom;
+      const top = cam.near * Math.tan(fovRad * 0.5);
+      const bottom = -top;
+      const halfW = top * cam.aspect;
+      const shift = (effectiveEyeSep * 0.5 * cam.near) / focalLength;
+
+      // Left eye off-axis asymmetric frustum
+      const camL = stereoCam.cameraL;
+      camL.near = cam.near;
+      camL.far = cam.far;
+      camL.projectionMatrix.makePerspective(-halfW + shift, halfW + shift, top, bottom, cam.near, cam.far);
+      camL.projectionMatrixInverse.copy(camL.projectionMatrix).invert();
+      _eyeOffset.set(-effectiveEyeSep * 0.5, 0, 0).applyQuaternion(cam.quaternion);
+      camL.matrixWorld.copy(cam.matrixWorld);
+      camL.matrixWorld.setPosition(cam.position.clone().add(_eyeOffset));
+
+      // Right eye off-axis asymmetric frustum
+      const camR = stereoCam.cameraR;
+      camR.near = cam.near;
+      camR.far = cam.far;
+      camR.projectionMatrix.makePerspective(-halfW - shift, halfW - shift, top, bottom, cam.near, cam.far);
+      camR.projectionMatrixInverse.copy(camR.projectionMatrix).invert();
+      _eyeOffset.set(effectiveEyeSep * 0.5, 0, 0).applyQuaternion(cam.quaternion);
+      camR.matrixWorld.copy(cam.matrixWorld);
+      camR.matrixWorld.setPosition(cam.position.clone().add(_eyeOffset));
+    }
+
+    const rtParams = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat };
+    const stereoTargetL = new THREE.WebGLRenderTarget(innerWidth, innerHeight, rtParams);
+    const stereoTargetR = new THREE.WebGLRenderTarget(innerWidth, innerHeight, rtParams);
+
+    const stereoScene = new THREE.Scene();
+    const stereoOrthoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const stereoMat = new THREE.ShaderMaterial({
+      uniforms: {
+        tLeft:       { value: stereoTargetL.texture },
+        tRight:      { value: stereoTargetR.texture },
+        uMatrixMode: { value: 1 }, // 0 = standard, 1 = dubois, 2 = half-color
+        uCrosstalk:  { value: 0.15 },
+        uSwap:       { value: 0 },
+        uColL:       { value: new THREE.Vector3(1, 0, 0) },
+        uColR:       { value: new THREE.Vector3(0, 1, 1) }
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D tLeft;
+        uniform sampler2D tRight;
+        uniform int uMatrixMode;
+        uniform float uCrosstalk;
+        uniform int uSwap;
+        uniform vec3 uColL;
+        uniform vec3 uColR;
+        varying vec2 vUv;
+
+        void main() {
+          vec3 rawL = texture2D(tLeft, vUv).rgb;
+          vec3 rawR = texture2D(tRight, vUv).rgb;
+          if (uSwap == 1) {
+            vec3 tmp = rawL;
+            rawL = rawR;
+            rawR = tmp;
+          }
+
+          // Crosstalk reduction (de-ghosting)
+          vec3 cL = clamp(rawL - uCrosstalk * rawR, 0.0, 1.0);
+          vec3 cR = clamp(rawR - uCrosstalk * rawL, 0.0, 1.0);
+
+          vec3 outRgb;
+          if (uMatrixMode == 1) {
+            // Dubois least-squares optimal Red/Cyan matrices
+            outRgb.r = dot(vec3( 0.4561,    0.500484,  0.176381), cL) + dot(vec3(-0.0434706, -0.0879388, -0.00155529), cR);
+            outRgb.g = dot(vec3(-0.0400822, -0.0378246, -0.0157589), cL) + dot(vec3( 0.378476,   0.73364,   -0.0184503), cR);
+            outRgb.b = dot(vec3(-0.0152161, -0.0205971, -0.00546856), cL) + dot(vec3(-0.0721527, -0.112961,   1.2264), cR);
+          } else if (uMatrixMode == 2) {
+            // Optimized Half-Color anaglyph
+            float lumL = dot(cL, vec3(0.299, 0.587, 0.114));
+            outRgb = vec3(lumL, cR.g, cR.b);
+          } else {
+            // Standard luminance-weighted color channel separation
+            float lumL = dot(cL, vec3(0.299, 0.587, 0.114));
+            float lumR = dot(cR, vec3(0.299, 0.587, 0.114));
+            outRgb = lumL * uColL + lumR * uColR;
+          }
+          gl_FragColor = vec4(clamp(outRgb, 0.0, 1.0), 1.0);
+        }
+      `,
+      depthTest: false,
+      depthWrite: false
+    });
+    stereoScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), stereoMat));
+
+    function resizeStereoTargets(w, h) {
+      const pr = renderer.getPixelRatio();
+      stereoTargetL.setSize(Math.floor(w * pr), Math.floor(h * pr));
+      stereoTargetR.setSize(Math.floor(w * pr), Math.floor(h * pr));
+    }
+    resizeStereoTargets(innerWidth, innerHeight);
+
+    function updateStereoUI() {
+      const btnAna    = document.getElementById('btn-anaglyph');
+      const anaOpts   = document.getElementById('anaglyph-opts');
+      const depthOpts = document.getElementById('stereo-depth-opts');
+      const btnSwap   = document.getElementById('btn-anaglyph-swap');
+      const preset    = ANAGLYPH_PRESETS[anaglyphPreset];
+
+      const isOn = stereoMode === 'anaglyph';
+      btnAna.textContent = isOn ? '👓 Anaglyph 3D: ON' : '👓 Anaglyph 3D: OFF';
+      btnAna.classList.toggle('active', isOn);
+      anaOpts.style.display   = isOn ? 'block' : 'none';
+      depthOpts.style.display = isOn ? 'block' : 'none';
+
+      const leftLbl  = anaglyphSwap ? preset.labelB : preset.labelA;
+      const rightLbl = anaglyphSwap ? preset.labelA : preset.labelB;
+      btnSwap.textContent = `⇄ L/R: ${leftLbl}|${rightLbl}`;
+
+      stereoMat.uniforms.uMatrixMode.value = anaglyphMatrix === 'dubois' ? 1 : (anaglyphMatrix === 'half-color' ? 2 : 0);
+      stereoMat.uniforms.uCrosstalk.value  = crosstalkReduction;
+      stereoMat.uniforms.uSwap.value       = anaglyphSwap ? 1 : 0;
+      stereoMat.uniforms.uColL.value.copy(anaglyphSwap ? preset.colB : preset.colA);
+      stereoMat.uniforms.uColR.value.copy(anaglyphSwap ? preset.colA : preset.colB);
+    }
+
+    document.getElementById('btn-anaglyph').onclick = () => {
+      stereoMode = stereoMode === 'anaglyph' ? 'off' : 'anaglyph';
+      updateStereoUI();
+    };
+    document.getElementById('anaglyph-matrix').onchange = (e) => {
+      anaglyphMatrix = e.target.value;
+      updateStereoUI();
+    };
+    document.getElementById('anaglyph-colors').onchange = (e) => {
+      anaglyphPreset = e.target.value;
+      updateStereoUI();
+    };
+    document.getElementById('btn-anaglyph-swap').onclick = () => {
+      anaglyphSwap = !anaglyphSwap;
+      updateStereoUI();
+    };
+    document.getElementById('s-eye-sep').oninput = (e) => {
+      eyeSepBase = parseFloat(e.target.value);
+      document.getElementById('v-eye-sep').textContent = eyeSepBase.toFixed(2);
+    };
+    document.getElementById('s-convergence').oninput = (e) => {
+      convergenceOffset = parseFloat(e.target.value);
+      document.getElementById('v-convergence').textContent = convergenceOffset.toFixed(2);
+    };
+    document.getElementById('s-crosstalk').oninput = (e) => {
+      crosstalkReduction = parseFloat(e.target.value);
+      document.getElementById('v-crosstalk').textContent = crosstalkReduction.toFixed(2);
+      stereoMat.uniforms.uCrosstalk.value = crosstalkReduction;
+    };
+
+    /* ── 12c. Optional Clay Filter (Procedural Modeling Clay) ────────────
+     * Non-destructively swaps each mesh's material to a matte
+     * MeshStandardMaterial (roughness 0.85, metalness 0.0) that preserves
+     * original diffuse maps, colors, and vertexColors, while adding a
+     * seamless 256x256 procedural bumpMap + roughnessMap of fine grain
+     * and subtle thumbprint/brush-stroke smudges.
+     * ─────────────────────────────────────────────────────────────────── */
+    let clayFilterOn = false;
+    let clayBumpTex = null;
+
+    function getClayBumpTexture() {
+      if (clayBumpTex) return clayBumpTex;
+      const size = 256;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+
+      // Base mid-gray + fine organic clay grain
+      const img = ctx.createImageData(size, size);
+      for (let i = 0; i < img.data.length; i += 4) {
+        const v = 128 + (Math.random() - 0.5) * 34;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+        img.data[i + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+
+      // Subtle curved thumbprint & brush-stroke smudges
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 42; i++) {
+        const x0 = Math.random() * size;
+        const y0 = Math.random() * size;
+        const angle = Math.random() * Math.PI * 2;
+        const len = 18 + Math.random() * 34;
+        const cx = x0 + Math.cos(angle + 0.5) * (len * 0.5);
+        const cy = y0 + Math.sin(angle + 0.5) * (len * 0.5);
+        const x1 = x0 + Math.cos(angle) * len;
+        const y1 = y0 + Math.sin(angle) * len;
+        const shade = Math.random() > 0.5 ? 'rgba(220,220,220,0.09)' : 'rgba(40,40,40,0.09)';
+        ctx.strokeStyle = shade;
+        ctx.lineWidth = 4 + Math.random() * 8;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.quadraticCurveTo(cx, cy, x1, y1);
+        ctx.stroke();
+      }
+
+      clayBumpTex = new THREE.CanvasTexture(canvas);
+      clayBumpTex.wrapS = THREE.RepeatWrapping;
+      clayBumpTex.wrapT = THREE.RepeatWrapping;
+      clayBumpTex.repeat.set(3, 3);
+      return clayBumpTex;
+    }
+
+    function createClayMaterial(srcMat) {
+      const tex = getClayBumpTexture();
+      return new THREE.MeshStandardMaterial({
+        color: srcMat.color ? srcMat.color.clone() : new THREE.Color(0xffffff),
+        map: srcMat.map || null,
+        vertexColors: !!srcMat.vertexColors,
+        roughness: 0.85,
+        metalness: 0.0,
+        bumpMap: tex,
+        bumpScale: 0.015,
+        roughnessMap: tex,
+        side: srcMat.side !== undefined ? srcMat.side : THREE.FrontSide
+      });
+    }
+
+    function applyClayFilter(enabled) {
+      modelGroup.traverse(obj => {
+        if (!obj.isMesh) return;
+        if (enabled) {
+          if (!obj.userData.originalMaterial) {
+            obj.userData.originalMaterial = obj.material;
+          }
+          const orig = obj.userData.originalMaterial;
+          obj.material = Array.isArray(orig)
+            ? orig.map(createClayMaterial)
+            : createClayMaterial(orig);
+        } else if (obj.userData.originalMaterial) {
+          obj.material = obj.userData.originalMaterial;
+        }
+      });
+    }
+
+    document.getElementById('btn-clay').onclick = () => {
+      clayFilterOn = !clayFilterOn;
+      applyClayFilter(clayFilterOn);
+      const btn = document.getElementById('btn-clay');
+      btn.textContent = clayFilterOn ? '🏺 Clay Filter: ON' : '🏺 Clay Filter: OFF';
+      btn.classList.toggle('active', clayFilterOn);
+    };
+    document.getElementById('s-import-scale').oninput = (e) => {
+      importScale = parseFloat(e.target.value);
+      document.getElementById('v-import-scale').textContent = `${importScale.toFixed(2)}x`;
+    };
+    updateStereoUI();
+
+    /* ── 13. Initialization & Render Loop ────────────────────────────────── */
+    loadDefaultModel();
+
+    const clock = new THREE.Clock();
+    (function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      time += dt;
+
+      tickPhysics(dt);
+      updatePokeBalls(dt);
+
+      if (autoSpin) headRot.ty += dt * 0.65;
+      headRot.x += (headRot.tx - headRot.x) * dt * 7;
+      headRot.y += (headRot.ty - headRot.y) * dt * 7;
+
+      // Optional subtle floating idle motion
+      const floatLerp = Math.min(1, dt * 10);
+      const targetY = autoFloat ? Math.sin(time * 1.7) * 0.10 : 0;
+      const targetZ = autoFloat ? Math.cos(time * 1.15) * 0.025 : 0;
+      modelGroup.position.y += (targetY - modelGroup.position.y) * floatLerp;
+      modelGroup.rotation.x = headRot.x;
+      modelGroup.rotation.y = headRot.y;
+      modelGroup.rotation.z += (targetZ - modelGroup.rotation.z) * floatLerp;
+
+      bgGroup.children.forEach(mesh => {
+        mesh.rotation.x += mesh.userData.rs.x * dt;
+        mesh.rotation.y += mesh.userData.rs.y * dt;
+        mesh.rotation.z += mesh.userData.rs.z * dt;
+      });
+
+      if (stereoMode !== 'off') {
+        camera.updateMatrixWorld();
+        updateOffAxisStereoCamera(camera);
+        renderer.setRenderTarget(stereoTargetL);
+        renderer.render(scene, stereoCam.cameraL);
+        renderer.setRenderTarget(stereoTargetR);
+        renderer.render(scene, stereoCam.cameraR);
+        renderer.setRenderTarget(null);
+        renderer.render(stereoScene, stereoOrthoCam);
+      } else {
+        renderer.render(scene, camera);
+      }
+    })();
+  </script>
+</body>
+</html>
