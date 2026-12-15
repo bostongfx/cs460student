@@ -15,7 +15,13 @@ export async function fetchCaptureBytes(
     throw new Error(
       `Capture file unavailable (${response.status}). Restore the venue’s local capture asset described in README.`
     );
-  const length = Number(response.headers.get("content-length")) || 0;
+  // Fetch exposes decoded bytes, while Content-Length describes the encoded
+  // HTTP representation when a server applies content encoding.
+  const encoding = response.headers.get("content-encoding");
+  const length =
+    encoding && encoding.toLowerCase() !== "identity"
+      ? 0
+      : Number(response.headers.get("content-length")) || 0;
   const fixed = length > 0 ? new Uint8Array(length) : null;
   const chunks: Uint8Array[] = [];
   const reader = response.body.getReader();
