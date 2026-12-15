@@ -2,6 +2,10 @@
 
 VowScape is a CS460 final-project prototype for exploring destination wedding spaces and imagining an arrangement remotely. Users can browse captured venues, explore them in 3D, place decorations and animated guests, and save a layout on their own device. The project runs locally and is configured for GitHub Pages.
 
+**[Open the live VowScape website](https://raneemabuhasan.github.io/cs460student/)** · **[Browse the source repository](https://github.com/raneemabuhasan/cs460student/tree/main/vowscape)**
+
+The live site includes the six venue captures; no installation or separate download is needed to explore them. Use a desktop browser with WebGL and hardware acceleration enabled. Captures are large and can take a moment to load. Imported venues and saved layouts stay in the browser on the device where they were created.
+
 ## What the project offers
 
 - A venue collection with preview images, creator credits, license information, and links to the original captures.
