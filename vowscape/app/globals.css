@@ -422,6 +422,13 @@ body {
 body {
   margin: 0;
 }
+/* Match the more compact desktop presentation without scaling the 3D editor,
+   whose pointer and viewport coordinates need to remain in browser pixels. */
+@media (min-width: 768px) {
+  body:not(:has(.editor-page)) {
+    zoom: 0.9;
+  }
+}
 a {
   text-underline-offset: 4px;
 }
