@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Virtual Claw Machine</title>
+
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #171528;
+            color: white;
+            font: 16px Arial, sans-serif;
+        }
+
+        canvas {
+            display: block;
+            cursor: grab;
+        }
+
+        canvas:active {
+            cursor: grabbing;
+        }
+
+        #game-info {
+            position: fixed;
+            top: 16px;
+            left: 16px;
+            right: 16px;
+            pointer-events: none;
+        }
+
+        #reset {
+            pointer-events: auto;
+            margin-left: 12px;
+            padding: 6px 12px;
+            cursor: pointer;
+        }
+    </style>
+
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@latest/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@latest/examples/jsm/"
+        }
+    }
+    </script>
+</head>
+
+<body>
+    <div id="game-info">
+        <strong id="score" aria-live="polite">Prizes won: 0 / 3</strong>
+        <button id="reset" type="button">Reset</button>
+        <p>Drag to orbit · Scroll to zoom · Arrow keys to move · Space to grab</p>
+    </div>
+
+    <script type="module">
+        import * as THREE from "three";
+        import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x171528);
+
+        const camera = new THREE.PerspectiveCamera(
+            45, window.innerWidth / window.innerHeight, 0.1, 100
+        );
+        camera.position.set(7, 5.5, 10);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        // Orbit the camera around the center of the machine.
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableRotate = true;
+        controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
+        controls.target.set(0, 1.9, 0);
+        controls.enablePan = false;
+        controls.minDistance = 7;
+        controls.maxDistance = 18;
+        controls.maxPolarAngle = Math.PI / 2;
+        controls.update();
+        controls.saveState();
+
+        scene.add(new THREE.HemisphereLight(0xffffff, 0x77618d, 2));
+
+        const light = new THREE.DirectionalLight(0xffffff, 2);
+        light.position.set(3, 7, 5);
+        scene.add(light);
+
+        function box(parent, w, h, d, color, x, y, z, opacity = 1) {
+            const mesh = new THREE.Mesh(
+                new THREE.BoxGeometry(w, h, d),
+                new THREE.MeshBasicMaterial({
+                    color,
+                    opacity,
+                    transparent: opacity < 1,
+                    depthWrite: opacity === 1
+                })
+            );
+
+            mesh.position.set(x, y, z);
+            parent.add(mesh);
+            return mesh;
+        }
+
+        // Cabinet base, roof, posts, and four clear walls.
+        box(scene, 5, 0.6, 5, 0x7445bd, 0, -0.3, 0);
+        box(scene, 5, 0.3, 5, 0x7445bd, 0, 4.25, 0);
+
+        for (const x of [-2.425, 2.425]) {
+            for (const z of [-2.425, 2.425]) {
+                box(scene, 0.15, 4.1, 0.15, 0xac70ff, x, 2.05, z);
+            }
+        }
+
+        for (const side of [-2.48, 2.48]) {
+            box(scene, 4.7, 4.1, 0.04, 0x9bdeff, 0, 2.05, side, 0.1);
+            box(scene, 0.04, 4.1, 4.7, 0x9bdeff, side, 2.05, 0, 0.1);
+        }
+
+        const trayX = -1.75;
+        const trayZ = 1.65;
+        const trayTop = 0.1;
+        box(scene, 1.2, trayTop, 1.2, 0x46d8a9, trayX, trayTop / 2, trayZ);
+
+        // Each bear is one group so all its parts move together.
+        function makeBear(color, x, z) {
+            const bear = new THREE.Group();
+            const fur = new THREE.MeshStandardMaterial({ color });
+            const muzzle = new THREE.MeshStandardMaterial({ color: 0xffe3cd });
+            const eyes = new THREE.MeshStandardMaterial({ color: 0x211831 });
+
+            function sphere(material, sx, sy, sz, px, py, pz) {
+                const part = new THREE.Mesh(
+                    new THREE.SphereGeometry(1, 16, 12),
+                    material
+                );
+                part.scale.set(sx, sy, sz);
+                part.position.set(px, py, pz);
+                bear.add(part);
+            }
+
+            sphere(fur, 0.20, 0.19, 0.16, 0, 0.22, 0);      // Body
+            sphere(fur, 0.19, 0.17, 0.16, 0, 0.48, 0);      // Head
+
+            for (const side of [-1, 1]) {
+                sphere(fur, 0.08, 0.08, 0.06, side * 0.14, 0.61, 0);
+                sphere(fur, 0.07, 0.12, 0.07, side * 0.20, 0.24, 0);
+                sphere(fur, 0.09, 0.08, 0.11, side * 0.11, 0.08, 0.09);
+                sphere(eyes, 0.022, 0.026, 0.016, side * 0.075, 0.51, 0.143);
+            }
+
+            sphere(muzzle, 0.09, 0.06, 0.05, 0, 0.44, 0.14);
+            sphere(eyes, 0.028, 0.020, 0.016, 0, 0.46, 0.188);
+
+            bear.position.set(x, 0, z);
+            scene.add(bear);
+            return bear;
+        }
+
+        const toys = [
+            makeBear(0xff6699, 0, 0),
+            makeBear(0xffc94d, 1.5, 0.6),
+            makeBear(0x55cfff, -1.3, -0.8),
+            makeBear(0xa78bfa, -0.3, -1.35),
+            makeBear(0x72d6a0, 0.85, -1.2),
+            makeBear(0xff9966, 1.55, -0.45),
+            makeBear(0xf58cbd, -1.35, 0.3),
+            makeBear(0xf6e27a, 0.55, 1.45)
+        ];
+        const startPositions = toys.map(toy => toy.position.clone());
+        let availableToys = [...toys];
+
+        const top = 4.1;
+        const restY = 3.2;
+        const grabY = 0.85;
+        const openAngle = 0.5;
+
+        const claw = new THREE.Group();
+        claw.position.set(0, restY, 0);
+        scene.add(claw);
+
+        const cable = box(scene, 0.04, 1, 0.04, 0xdfeaff, 0, 0, 0);
+        box(claw, 0.65, 0.18, 0.38, 0xdfeaff, 0, 0, 0);
+
+        const leftArm = new THREE.Group();
+        const rightArm = new THREE.Group();
+        leftArm.position.x = -0.3;
+        rightArm.position.x = 0.3;
+        claw.add(leftArm, rightArm);
+
+        box(leftArm, 0.10, 0.55, 0.15, 0xb3c6de, 0, -0.275, 0);
+        box(rightArm, 0.10, 0.55, 0.15, 0xb3c6de, 0, -0.275, 0);
+        box(leftArm, 0.18, 0.10, 0.15, 0xe4edff, 0.05, -0.55, 0);
+        box(rightArm, 0.18, 0.10, 0.15, 0xe4edff, -0.05, -0.55, 0);
+
+        const score = document.getElementById("score");
+        const resetButton = document.getElementById("reset");
+        const keys = new Set();
+
+        let phase = "aim";
+        let angle = openAngle;
+        let heldToy = null;
+        let trayToy = null;
+        let won = 0;
+
+        function updateScore() {
+            score.textContent = `Prizes won: ${won} / ${toys.length}`;
+        }
+        updateScore();
+
+        resetButton.addEventListener("click", function () {
+            toys.forEach(function (toy, index) {
+                toy.position.copy(startPositions[index]);
+                toy.visible = true;
+            });
+
+            availableToys = [...toys];
+            heldToy = null;
+            trayToy = null;
+            phase = "aim";
+            angle = openAngle;
+            won = 0;
+            keys.clear();
+
+            claw.position.set(0, restY, 0);
+            controls.reset();
+            updateScore();
+            resetButton.blur();
+        });
+
+        window.addEventListener("keydown", function (event) {
+            // Let Space activate Reset when the button has keyboard focus.
+            if (event.target === resetButton) return;
+
+            if (event.code.startsWith("Arrow")) {
+                event.preventDefault();
+                keys.add(event.code);
+            }
+
+            if (event.code === "Space") {
+                event.preventDefault();
+
+                if (!event.repeat && phase === "aim") {
+                    phase = "lower";
+                }
+            }
+        });
+
+        window.addEventListener("keyup", function (event) {
+            keys.delete(event.code);
+        });
+
+        window.addEventListener("blur", function () {
+            keys.clear();
+        });
+
+        function moveToward(value, target, step) {
+            if (value < target) return Math.min(value + step, target);
+            return Math.max(value - step, target);
+        }
+
+        function updateClaw(dt) {
+            const p = claw.position;
+            const step = 2.5 * dt;
+
+            if (phase === "aim") {
+                if (keys.has("ArrowLeft")) p.x -= step;
+                if (keys.has("ArrowRight")) p.x += step;
+                if (keys.has("ArrowUp")) p.z -= step;
+                if (keys.has("ArrowDown")) p.z += step;
+
+                p.x = Math.max(-1.85, Math.min(1.85, p.x));
+                p.z = Math.max(-2, Math.min(2, p.z));
+            } else if (phase === "lower") {
+                p.y = moveToward(p.y, grabY, step);
+                if (p.y === grabY) phase = "close";
+            } else if (phase === "close") {
+                angle = moveToward(angle, 0, 2 * dt);
+
+                if (angle === 0) {
+                    heldToy = availableToys.find(function (toy) {
+                        const dx = toy.position.x - p.x;
+                        const dz = toy.position.z - p.z;
+                        return Math.hypot(dx, dz) < 0.22;
+                    }) || null;
+
+                    if (heldToy) {
+                        availableToys.splice(availableToys.indexOf(heldToy), 1);
+                    }
+
+                    phase = "raise";
+                }
+            } else if (phase === "raise") {
+                p.y = moveToward(p.y, restY, step);
+                if (p.y === restY) phase = heldToy ? "carry" : "open";
+            } else if (phase === "carry") {
+                p.x = moveToward(p.x, trayX, step);
+                p.z = moveToward(p.z, trayZ, step);
+
+                if (p.x === trayX && p.z === trayZ) phase = "open";
+            } else if (phase === "open") {
+                angle = moveToward(angle, openAngle, 2 * dt);
+                if (angle === openAngle) phase = heldToy ? "drop" : "aim";
+            } else if (phase === "drop") {
+                heldToy.position.y = moveToward(heldToy.position.y, trayTop, 5 * dt);
+
+                if (heldToy.position.y === trayTop) {
+                    // Keep the latest prize visible in the tray.
+                    if (trayToy) trayToy.visible = false;
+                    trayToy = heldToy;
+                    heldToy = null;
+                    won++;
+                    updateScore();
+                    phase = "aim";
+                }
+            }
+
+            leftArm.rotation.z = -angle;
+            rightArm.rotation.z = angle;
+            cable.scale.y = top - p.y;
+            cable.position.set(p.x, (top + p.y) / 2, p.z);
+
+            if (heldToy && phase !== "drop") {
+                heldToy.position.set(p.x, p.y - grabY, p.z);
+            }
+        }
+
+        let lastFrame;
+
+        function animate(now) {
+            const dt = lastFrame === undefined
+                ? 0
+                : Math.min((now - lastFrame) / 1000, 0.05);
+
+            lastFrame = now;
+            updateClaw(dt);
+            controls.update();
+            renderer.render(scene, camera);
+            requestAnimationFrame(animate);
+        }
+
+        requestAnimationFrame(animate);
+
+        window.addEventListener("resize", function () {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+
+</html>
