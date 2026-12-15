@@ -137,7 +137,7 @@ const contrastInk = (color) => {
  * accessory?: import('react').ReactNode,
  * logoAlt?: string, logoHref?: string,
  * items?: Array<{label: string, description?: string, bgColor?: string, textColor?: string, links: Array<{label: string, href: string, ariaLabel?: string}>}>,
- * cta?: {label: string, href: string, onClick?: (event: import('react').MouseEvent) => void},
+ * cta?: {label: string, href: string, current?: boolean, onClick?: (event: import('react').MouseEvent) => void},
  * theme?: string, surface?: string, openOn?: string, cardEffect?: string,
  * stagger?: number, bounce?: number, speed?: number, cardHeight?: number, maxWidth?: number,
  * accentColor?: string, menuLabel?: boolean, intro?: boolean, defaultOpen?: boolean,
@@ -457,6 +457,7 @@ const CardNav = ({
       target,
       {
         className: wide ? CTA_WIDE : CTA,
+        "aria-current": target.current ? "page" : undefined,
         tabIndex: wide && !open ? -1 : undefined,
         onClick: (event) => {
           target.onClick?.(event);

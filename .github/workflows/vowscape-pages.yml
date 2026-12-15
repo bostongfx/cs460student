@@ -1,0 +1,58 @@
+name: Deploy VowScape to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: vowscape/package-lock.json
+      - run: npm ci
+        working-directory: vowscape
+      - name: Download licensed venue captures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download venue-captures --repo "$GITHUB_REPOSITORY" --pattern vowscape-venue-captures.zip --dir "$RUNNER_TEMP"
+          echo "f628e42549cc335b8ce11f980a3483e46a682c4741d5c2e2be41dcfed13df29f  $RUNNER_TEMP/vowscape-venue-captures.zip" | sha256sum -c -
+          unzip -o "$RUNNER_TEMP/vowscape-venue-captures.zip" '*.spz' -d vowscape/public/captures
+      - name: Build static site
+        run: npm run build -- --webpack
+        working-directory: vowscape
+        env:
+          NEXT_PUBLIC_BASE_PATH: /cs460student
+      - name: Preserve earlier coursework paths
+        run: |
+          for dir in 01 02 03 04 05; do
+            if [ -d "$dir" ]; then cp -R "$dir" "vowscape/out/$dir"; fi
+          done
+          touch vowscape/out/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: vowscape/out
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

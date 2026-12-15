@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { CelebrationLink } from "@/components/celebration-link";
 import { HeroSpiral } from "@/components/hero-spiral";
 import { JourneyCard } from "@/components/journey-card";
 import { SproutsBackground } from "@/components/ui/sprouts-background";
@@ -10,11 +10,6 @@ import {
 export default function Home() {
   return (
     <main id="main-content" className="landing-page">
-      <SproutsBackground
-        spacing={28}
-        opacity={0.10}
-        color="var(--foreground)"
-      />
       <section
         id="landing-hero"
         className="shell hero"
@@ -35,9 +30,7 @@ export default function Home() {
               view.
             </p>
             <div className="actions hero-support hero-reveal">
-              <Link className="button" href="/venues">
-                Explore venues ↗
-              </Link>
+              <CelebrationLink />
             </div>
           </div>
         </div>
@@ -48,6 +41,11 @@ export default function Home() {
         className="shell section how-it-works"
         labelledBy="how-it-works-title"
       >
+        <SproutsBackground
+          spacing={28}
+          opacity={0.1}
+          color="var(--foreground)"
+        />
         <div className="journey-heading">
           <div>
             <ScrollRevealHeading id="how-it-works-title">

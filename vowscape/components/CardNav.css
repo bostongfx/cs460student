@@ -455,6 +455,9 @@
 .site-card-nav .card-nav__cta:focus-visible {
   background: var(--cn-hover);
 }
+.site-card-nav .card-nav__cta[aria-current="page"] {
+  background: color-mix(in srgb, var(--green) 35%, transparent);
+}
 .site-card-nav .card-nav__label {
   font-family: var(--font-serif);
   font-size: 23px;

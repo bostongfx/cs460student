@@ -7,8 +7,6 @@
 @import "../styles/cojeev/flow-press.css";
 @import "../styles/cojeev/pattern-background.css";
 
-@custom-variant dark (&:where(.dark, .dark *));
-
 :root {
   --background: #dde3d9;
   --foreground: #292e2d;
@@ -29,24 +27,6 @@
   --font-sans: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
   --font-serif: var(--font-fraunces), ui-serif, Georgia, serif;
-}
-
-.dark {
-  --background: #202824;
-  --foreground: #f5f3ee;
-  --muted: #354039;
-  --muted-foreground: #c1ccc0;
-  --border: #58665a;
-  --ring: #aab8a7;
-  --frame: #202824;
-  --surface: #303b34;
-  --pink: #3c4d41;
-  --pink-ink: #d4e2d1;
-  --green: #465b4a;
-  --green-ink: #e1ecdc;
-  --button: #aab8a7;
-  --button-hover: #c2d0bf;
-  --button-text: #202824;
 }
 
 @theme inline {
@@ -289,10 +269,6 @@ html {
   color-scheme: light;
 }
 
-html.dark {
-  color-scheme: dark;
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -334,36 +310,6 @@ body {
 .focus-ring:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
-}
-
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation: none;
-  mix-blend-mode: normal;
-}
-
-html[data-theme-anim="1"]::view-transition-old(root) {
-  z-index: 0;
-}
-
-html[data-theme-anim="1"]::view-transition-new(root) {
-  z-index: 1;
-  animation: theme-reveal 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-@keyframes theme-reveal {
-  from {
-    clip-path: circle(0px at var(--theme-cx) var(--theme-cy));
-  }
-  to {
-    clip-path: circle(var(--theme-r) at var(--theme-cx) var(--theme-cy));
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html[data-theme-anim="1"]::view-transition-new(root) {
-    animation: none;
-  }
 }
 
 .site-frame {
@@ -439,15 +385,16 @@ html[data-theme-anim="1"]::view-transition-new(root) {
     0 10px 20px -8px rgb(0 0 0 / 0.12),
     0 4px 8px -4px rgb(0 0 0 / 0.08);
 }
-
-.dark .project-card {
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
-}
-
-.dark .project-card:hover {
+.venue-card.project-card:hover {
+  transform: translateY(-2px);
   box-shadow:
-    0 10px 24px -8px rgb(0 0 0 / 0.6),
-    0 4px 8px -4px rgb(0 0 0 / 0.4);
+    0 8px 18px -8px rgb(0 0 0 / 0.09),
+    0 3px 6px -4px rgb(0 0 0 / 0.06);
+}
+@media (prefers-reduced-motion: reduce) {
+  .venue-card.project-card:hover {
+    transform: none;
+  }
 }
 
 .project-card__image {
@@ -649,6 +596,42 @@ p {
   min-height: 80vh;
   padding-bottom: var(--section-space);
 }
+.venues-page {
+  position: relative;
+  isolation: isolate;
+}
+.planner-import-page {
+  position: relative;
+  isolation: isolate;
+  padding-bottom: 40px;
+}
+:is(.venues-page .route-page, .planner-import-page) > .eyebrow,
+:is(.venues-page .route-page, .planner-import-page) > h1,
+:is(.venues-page .route-page, .planner-import-page) > .intro {
+  text-align: center;
+}
+:is(.venues-page .route-page, .planner-import-page) > .intro {
+  margin-inline: auto;
+}
+:is(.venues-page .route-page, .planner-import-page) > .eyebrow {
+  margin: 0 0 16px;
+}
+:is(.venues-page .route-page, .planner-import-page) > h1 {
+  margin: 0 0 24px;
+  text-wrap: balance;
+}
+:is(.venues-page .route-page, .planner-import-page) > .intro {
+  max-width: 58ch;
+  margin-block: 0;
+  text-wrap: pretty;
+}
+.venues-page .venue-carousel-rows {
+  margin-top: clamp(48px, 6vw, 80px);
+  gap: clamp(40px, 5vw, 64px);
+}
+.venues-page .venue-carousel .card-copy {
+  padding: clamp(20px, 2vw, 28px);
+}
 .workspace {
   display: grid;
   grid-template-columns: 2fr 1fr;
@@ -823,13 +806,211 @@ fieldset:disabled button {
   background: var(--background);
   color: var(--muted-foreground);
 }
-.planned-form legend {
+.planned-form legend,
+.planned-form .planner-section-title {
+  font-family: var(--font-sans);
+  font-size: 18px;
   font-weight: 600;
+  letter-spacing: normal;
+  line-height: 1.35;
+}
+.planned-form .planner-section-title {
+  margin: 30px 0 8px;
+  padding-top: 24px;
+  border-top: 1px solid var(--border);
+}
+.planned-form .fine {
+  margin: 8px 0 0;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.planned-form .planner-permission {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  line-height: 1.5;
+}
+.planner-permission input {
+  flex: none;
+  margin-top: 4px;
+}
+.planner-save-button {
+  min-height: 44px;
+  min-width: 140px;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background-color 200ms ease,
+    color 200ms ease;
+}
+.planner-save-button[data-status="checking"],
+.planner-save-button[data-status="saving"] {
+  background: var(--muted);
+  color: var(--foreground);
+}
+.planner-save-button[data-status="saved"] {
+  background: #356a49;
+  color: white;
+}
+.planner-save-content {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.planner-save-spinner {
+  animation: planner-save-spin 1s linear infinite;
+}
+@keyframes planner-save-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .planner-save-spinner {
+    animation: none;
+  }
+}
+.planned-form .planner-field {
+  display: block;
+  margin-block: 20px;
+}
+.planner-field-label {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.planner-input-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--background);
+  color: var(--muted-foreground);
+}
+.planner-input-group:focus-within {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.planner-input-group:has(textarea) {
+  align-items: flex-start;
+}
+.planner-input-group:has(textarea) > svg {
+  margin-top: 14px;
+}
+.planner-input-group > svg {
+  flex: none;
+}
+.planned-form .planner-input-group input:not([type="checkbox"]),
+.planned-form .planner-input-group textarea {
+  min-width: 0;
+  margin: 0;
+  padding: 12px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 14px;
+  line-height: 1.5;
 }
 .import-steps {
   list-style: decimal;
   padding-left: 24px;
   line-height: 2;
+}
+.planner-import-page .import-steps,
+.planner-import-page .planned-form,
+.planner-import-page .planner-import-note {
+  width: min(100%, 760px);
+  margin-inline: auto;
+}
+.planner-import-page .import-steps {
+  margin-top: clamp(48px, 6vw, 80px);
+  margin-bottom: 32px;
+}
+.planner-import-page .planned-form {
+  margin-block: 28px;
+}
+.planner-import-page .planned-form:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+.planner-import-page .planner-import-note {
+  margin-block: 0;
+}
+.planner-sample {
+  width: min(100%, 760px);
+  margin: clamp(40px, 5vw, 64px) auto 0;
+  padding: 20px 24px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.planner-camera-settings {
+  margin-block: 20px;
+}
+.planner-camera-settings summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+}
+.planner-coordinate-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 12px;
+}
+.planner-sample p {
+  margin: 0 0 8px;
+}
+.planner-sample a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.imported-venues {
+  margin-top: clamp(48px, 6vw, 80px);
+}
+.imported-venues h2 {
+  margin-bottom: 8px;
+}
+.imported-venues > p {
+  color: var(--muted-foreground);
+}
+.imported-venue-card .venue-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.imported-venue-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: auto;
+}
+.imported-venue-actions .venue-primary-action {
+  margin-top: 0;
+}
+.ui-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ui-button[data-variant="destructive"] {
+  background: var(--destructive);
+  color: var(--destructive-foreground);
+}
+.ui-button[data-variant="destructive"]:hover {
+  opacity: 0.9;
 }
 @media (max-width: 850px) {
   .editor-workspace {
@@ -1482,18 +1663,13 @@ body:has(.immersive-workspace) .footer {
   aspect-ratio: auto;
 }
 .venue-carousel-rows .card-copy {
-  gap: 14px;
+  gap: 12px;
 }
 .venue-carousel-rows .card-copy h3 {
   font-size: 24px;
 }
-.venue-carousel-rows .venue-summary {
-  line-height: 1.5;
-}
 .venue-card-details {
   width: 100%;
-  border-top: 1px solid var(--border);
-  padding-top: 10px;
   font-size: 12px;
 }
 .venue-card-details summary {
@@ -1977,7 +2153,6 @@ body:has(.immersive-workspace) .footer {
 .design-transform-toggle button,
 .design-object-actions button,
 .design-save-actions button,
-.design-wide-button,
 .design-empty-state button {
   display: flex;
   align-items: center;
@@ -2058,8 +2233,8 @@ body:has(.immersive-workspace) .footer {
 }
 .design-aid-toggles {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
 }
 .design-aid-toggles button {
   display: flex;
@@ -2086,11 +2261,19 @@ body:has(.immersive-workspace) .footer {
   padding-top: 16px;
 }
 .scene-design-panel .design-danger {
-  color: var(--pink-ink);
+  background: rgb(239 68 68 / 10%);
+  border-color: transparent;
+  color: #ef4444;
+  transition:
+    background-color 180ms ease,
+    color 180ms ease;
+}
+.scene-design-panel .design-danger:hover:not(:disabled) {
+  background: #ef4444;
+  color: #fff;
 }
 .design-object-actions button:hover,
-.design-save-actions button:hover,
-.design-wide-button:hover {
+.design-save-actions button:hover {
   background: var(--muted);
 }
 .scene-design-panel .design-edit-fields > fieldset {
@@ -2194,9 +2377,6 @@ body:has(.immersive-workspace) .footer {
   font-size: 9px;
   color: var(--muted-foreground);
   margin-top: 3px;
-}
-.design-wide-button {
-  width: 100%;
 }
 .design-save-actions {
   display: grid;
@@ -2369,19 +2549,22 @@ body:has(.immersive-workspace) .footer {
   border-top: 0;
 }
 .landing-page .how-it-works {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding-top: clamp(24px, 3vw, 48px);
+  min-height: calc(100svh - var(--landing-nav-height));
+  padding-block: clamp(64px, 7vw, 112px);
 }
 .landing-page .hero {
   position: relative;
   min-height: calc(100svh - var(--landing-nav-height));
   padding-block: clamp(48px, 6vw, 80px) 24px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
   align-items: center;
-  gap: clamp(12px, 2vw, 28px);
+  gap: clamp(24px, 3vw, 48px);
 }
 .landing-page .hero h1 {
   font-family: var(--font-serif);
@@ -2391,6 +2574,7 @@ body:has(.immersive-workspace) .footer {
   letter-spacing: -0.025em;
   white-space: normal;
   text-wrap: balance;
+  max-width: 18ch;
   margin: 0;
 }
 .landing-page .hero .intro {
@@ -2431,8 +2615,8 @@ body:has(.immersive-workspace) .footer {
   font-weight: inherit;
   line-height: inherit;
   letter-spacing: inherit;
-  margin-top: 12px;
-  font-size: clamp(34px, 3.5vw, 52px);
+  margin-top: 10px;
+  font-size: clamp(38px, 4.3vw, 64px);
 }
 @keyframes hero-reveal {
   from {
@@ -2558,6 +2742,19 @@ html:has(.landing-page) {
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%);
   color: #f5f3ee;
 }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .journey-card {
+    transition:
+      transform 250ms ease,
+      box-shadow 250ms ease;
+  }
+  .journey-card:hover {
+    transform: translateY(-5px);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 12%),
+      0 12px 24px rgb(32 40 36 / 16%);
+  }
+}
 .journey-card::before {
   content: "";
   position: absolute;
@@ -2636,11 +2833,67 @@ html:has(.landing-page) {
   max-width: 68ch;
 }
 .venue-primary-action {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  overflow: hidden;
   margin-top: auto;
-  padding-top: 12px;
-  color: var(--pink-ink);
-  font-size: 14px;
+  padding: 12px 20px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--foreground);
+  font-size: 12px;
   font-weight: 600;
+  text-decoration: none;
+  transition:
+    color 300ms ease,
+    border-color 300ms ease;
+}
+.venue-primary-action::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #344a40, #4d6b57);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.venue-primary-action > * {
+  position: relative;
+  transition: transform 400ms ease-out;
+}
+.venue-primary-action:hover,
+.venue-primary-action:focus-visible {
+  border-color: transparent;
+  color: #fff;
+}
+.venue-primary-action:hover::before,
+.venue-primary-action:focus-visible::before {
+  transform: scaleX(1);
+}
+.venue-primary-action:hover svg,
+.venue-primary-action:focus-visible svg {
+  transform: translateX(5px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .venue-primary-action,
+  .venue-primary-action::before,
+  .venue-primary-action > * {
+    transition: none;
+  }
+  .venue-primary-action:hover svg,
+  .venue-primary-action:focus-visible svg {
+    transform: none;
+  }
+}
+.animated-arrow-back {
+  transform: rotate(180deg);
+}
+.scene-venues-button {
+  align-items: center;
+  gap: 6px;
 }
 .venue-card-details .credit {
   margin-top: 16px;
@@ -2653,11 +2906,13 @@ html:has(.landing-page) {
 }
 .venue-source-links a {
   color: var(--pink-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 @media (max-width: 1000px) {
   .landing-page .hero {
     grid-template-columns: 1fr;
-    gap: 28px;
+    gap: clamp(16px, 3vw, 28px);
   }
   .landing-page .hero h1 {
     font-size: clamp(46px, 8vw, 84px);
@@ -2722,15 +2977,23 @@ html:has(.landing-page) {
 }
 
 .landing-page .hero .hero-copy {
-  margin-top: 28px;
+  margin-top: clamp(24px, 2.5vw, 36px);
 }
 .landing-page .hero .hero-copy .intro {
-  max-width: 43ch;
+  max-width: 39ch;
   font-size: clamp(16px, 1.5vw, 19px);
   line-height: 1.7;
+  margin-bottom: 32px;
 }
 .landing-page .hero .hero-copy .actions {
   margin: 0;
+}
+.celebration-spark > div {
+  padding: 40px !important;
+}
+.celebration-spark .button {
+  align-items: center;
+  gap: 8px;
 }
 @media (min-width: 1001px) {
   .landing-page .hero {
@@ -2743,25 +3006,9 @@ html:has(.landing-page) {
   }
 }
 
-/* Collection and planning pages use a quiet header in the document flow. */
-.site-simple-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-block: 28px;
-}
-.site-simple-header .nav-wordmark {
-  color: var(--foreground);
-  text-decoration: none;
-}
-.site-simple-header + .route-page {
-  padding-top: clamp(32px, 4vw, 64px);
-}
-body:has(.immersive-workspace) .site-simple-header {
-  display: none;
-}
 :root,
 :root[data-mode] {
+  --v-canvas: #f1e9dc;
   --background: var(--v-canvas);
   --foreground: var(--v-text);
   --card: var(--v-paper);

@@ -4,14 +4,15 @@ import Image from "next/image";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import InfiniteSpiral from "@/components/InfiniteSpiral";
 import { venues } from "@/lib/venues";
+import { assetPath } from "@/lib/asset-path";
 import "./hero-spiral.css";
 
 const scene = (id: string) => {
   const venue = venues.find((entry) => entry.id === id)!;
-  return { src: venue.image!, alt: venue.name, fit: "cover" as const };
+  return { src: assetPath(venue.image!), alt: venue.name, fit: "cover" as const };
 };
 const object = (name: string, alt: string, tone: string) => ({
-  src: `/previews/${name}.webp`,
+  src: assetPath(`/previews/${name}.webp`),
   alt,
   fit: "contain" as const,
   tone,

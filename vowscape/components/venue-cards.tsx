@@ -1,5 +1,7 @@
 import Image from "next/image";
+import { assetPath } from "@/lib/asset-path";
 import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import {
   Carousel,
   CarouselContent,
@@ -28,13 +30,14 @@ function VenueRow({
               {venue.image ? (
                 <div className="venue-image">
                   <Image
-                    src={venue.image}
+                    src={assetPath(venue.image)}
                     alt={
                       venue.capture
                         ? `Rendered preview of ${venue.name} by ${venue.creator}`
                         : "Existing procedural garden and glass reception pavilion"
                     }
                     fill
+                    loading={row === 1 && index === 0 ? "eager" : "lazy"}
                     sizes="(min-width: 600px) 420px, 90vw"
                     className="object-cover"
                   />
@@ -48,14 +51,6 @@ function VenueRow({
               <div className="card-copy">
                 <p className="eyebrow">{venue.location}</p>
                 <h3>{venue.name}</h3>
-                <p className="venue-summary">{venue.description}</p>
-                <span className="badge">
-                  {venue.capture
-                    ? "Real capture available"
-                    : venue.source
-                      ? "Capture integration planned"
-                      : "Runnable legacy demo"}
-                </span>
                 <details className="venue-card-details">
                   <summary>Details & credits</summary>
                   <p className="credit">
@@ -79,16 +74,16 @@ function VenueRow({
                   )}
                   <div className="venue-source-links">
                     {venue.capture && (
-                      <a href={venue.capture.permissionRecord}>
-                        Capture license ↗
+                      <a href={assetPath(venue.capture.permissionRecord)}>
+                        Capture license
                       </a>
                     )}
                     {venue.source ? (
                       <a href={venue.source} target="_blank" rel="noreferrer">
-                        Source ↗
+                        Source
                       </a>
                     ) : (
-                      <a href="/legacy/procedural-prototype/index.html">
+                      <a href={assetPath("/legacy/procedural-prototype/index.html")}>
                         Legacy demo ↗
                       </a>
                     )}
@@ -98,7 +93,8 @@ function VenueRow({
                   className="venue-primary-action"
                   href={`/editor?venue=${venue.id}`}
                 >
-                  Explore in 3D →
+                  <span className="venue-action-label">Explore in 3D</span>
+                  <ArrowRight size={16} aria-hidden="true" />
                 </Link>
               </div>
             </article>

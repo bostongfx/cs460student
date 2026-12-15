@@ -1,4 +1,6 @@
 "use client";
+import { assetPath } from "@/lib/asset-path";
+import { AnimatedArrowLink } from "@/components/animated-arrow-link";
 import { MovableSceneNavbar } from "./movable-scene-navbar";
 import { CameraToolbar, type CameraPanel } from "./camera-toolbar";
 import { ButtonGroup, ButtonGroupItem } from "@/components/ui/button-group";
@@ -229,9 +231,6 @@ export default function VenueViewer({
       case "select":
         manager.select(command.id);
         break;
-      case "view":
-        scene.current?.frameDinner();
-        break;
       case "restore":
         report(manager.restore());
         break;
@@ -293,9 +292,14 @@ export default function VenueViewer({
         panelOpen={toolsOpen}
         onMoveStart={() => setCameraPanel(null)}
       >
-        <a href="/venues" className="button scene-venues-button">
-          ← Venues
-        </a>
+        <AnimatedArrowLink
+          href={assetPath("/venues/")}
+          className="button scene-venues-button"
+          back
+          native
+        >
+          Venues
+        </AnimatedArrowLink>
         <span className="immersive-title">{venueName}</span>
         <ButtonGroup
           value={cameraMode === "design" ? "design" : "explore"}
@@ -577,8 +581,15 @@ export default function VenueViewer({
           </h2>
           {capture && (
             <p className="fine">
-              Capture: {capture.creator} · {capture.license}. Optimized for this
-              viewer. <a href={capture.permissionRecord}>Downloaded license</a>.{" "}
+              Capture: {capture.creator} · {capture.license}.{" "}
+              {capture.localId ? (
+                "Imported from this browser."
+              ) : (
+                <>
+                  Optimized for this viewer.{" "}
+                  <a href={assetPath(capture.permissionRecord)}>Downloaded license</a>.
+                </>
+              )}{" "}
               {fallback
                 ? "Showing fallback geometry."
                 : capture.walk

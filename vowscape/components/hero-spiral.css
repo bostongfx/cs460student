@@ -60,7 +60,7 @@
     justify-self: center;
   }
   .hero-spiral-visual {
-    height: 380px;
+    height: clamp(300px, 45vw, 380px);
   }
 }
 @media (max-width: 639px), (max-height: 649px) {

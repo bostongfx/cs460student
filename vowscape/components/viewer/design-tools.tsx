@@ -38,7 +38,6 @@ export type DesignCommand =
   | { type: "aids"; settings: DesignAids }
   | { type: "add"; kind: DesignKind; guest?: GuestSettings }
   | { type: "select"; id: string }
-  | { type: "view" }
   | { type: "restore" }
   | { type: "handles"; mode: "translate" | "rotate" }
   | { type: "nudge"; dx: number; dy?: number; dz: number; yaw: number }
@@ -571,14 +570,6 @@ export function DesignTools({
                 </div>
                 <fieldset disabled={disabled} className="design-edit-fields">
                   <legend className="sr-only">Edit selected object</legend>
-                  <button
-                    type="button"
-                    className="design-wide-button"
-                    onClick={() => onCommand({ type: "view" })}
-                  >
-                    <Move3D size={15} aria-hidden="true" />
-                    Frame selected object
-                  </button>
                   <div
                     className="design-transform-toggle"
                     role="group"
@@ -606,7 +597,7 @@ export function DesignTools({
                     </button>
                   </div>
                   <div className="design-field-heading">
-                    <h4>Position</h4>
+                    <h4>Transform</h4>
                     <span>Scene units</span>
                   </div>
                   <div className="design-position-fields" key={selected.id}>
@@ -665,18 +656,6 @@ export function DesignTools({
                           icon: Magnet,
                           help: "Snap horizontal movement to 0.25 units",
                         },
-                        {
-                          key: "rotationSnap",
-                          label: "15°",
-                          icon: RotateCw,
-                          help: "Snap rotation to 15 degrees",
-                        },
-                        {
-                          key: "guides",
-                          label: "Guides",
-                          icon: Move3D,
-                          help: "Show object alignment guides",
-                        },
                       ] as const
                     ).map(({ key, label, icon: Icon, help }) => (
                       <button
@@ -696,28 +675,6 @@ export function DesignTools({
                         {label}
                       </button>
                     ))}
-                  </div>
-                  <div className="design-object-actions">
-                    <button
-                      type="button"
-                      onClick={() => onCommand({ type: "duplicate" })}
-                    >
-                      <Copy size={15} aria-hidden="true" />
-                      Duplicate
-                    </button>
-                    <button
-                      type="button"
-                      className="design-danger"
-                      title={
-                        selected.kind === "dinner"
-                          ? "Delete this table and its attached decorations"
-                          : "Delete selected object"
-                      }
-                      onClick={() => onCommand({ type: "delete" })}
-                    >
-                      <Trash2 size={15} aria-hidden="true" />
-                      Delete
-                    </button>
                   </div>
                   {selected?.kind === "guest" && (
                     <fieldset>
@@ -825,6 +782,28 @@ export function DesignTools({
                       </p>
                     </fieldset>
                   )}
+                  <div className="design-object-actions">
+                    <button
+                      type="button"
+                      onClick={() => onCommand({ type: "duplicate" })}
+                    >
+                      <Copy size={15} aria-hidden="true" />
+                      Duplicate
+                    </button>
+                    <button
+                      type="button"
+                      className="design-danger"
+                      title={
+                        selected.kind === "dinner"
+                          ? "Delete this table and its attached decorations"
+                          : "Delete selected object"
+                      }
+                      onClick={() => onCommand({ type: "delete" })}
+                    >
+                      <Trash2 size={15} aria-hidden="true" />
+                      Delete
+                    </button>
+                  </div>
                 </fieldset>
               </>
             ) : (
