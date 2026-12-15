@@ -12,7 +12,7 @@ You can jump right in with the built-in Default Cat model, or drag and drop your
 
 # Usage
 
-You can try out the live site here: "[INSERT LINK]"
+You can try out the live site [here](https://chau-2.github.io/cs460student/FINAL/ModelMolder.html).
 
 ### Controls
 
