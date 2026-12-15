@@ -1,0 +1,24 @@
+# CS460 Assignment 5
+
+The code deliverables are ready in this folder:
+
+- `index.html` loads `poly.glb` and `edited.glb` side-by-side with Three.js, OrbitControls, AnaglyphEffect, Tweakpane controls, normal visualization, material switching, quaternion/slerp rotation, and Stats.js.
+- `ar.html` loads the TinkerCad scene and DigitalRealm asset on a Hiro marker.
+- `webgpu.html` loads `poly.glb` with Babylon.js WebGPU.
+- `aframe-ar.js`, `patt.hiro`, and `camera_para.dat` are local AR.js runtime, Hiro marker, and camera calibration assets used by `ar.html`.
+
+## Required local assets
+
+Place the following files in this folder before testing:
+
+```text
+poly.glb          # original PolyCam export
+edited.glb        # edited Blender glTF binary export
+edited.stl        # edited Blender STL export
+assignment.blend  # saved Blender scene
+tinker_scene.glb    # TinkerCad scene for ar.html
+sahel_water_well.glb # selected DigitalRealm water-well asset
+mortar_pestle.glb    # selected DigitalRealm mortar-and-pestle asset
+```
+
+The assignment also requires evidence that cannot be generated in code: a PolyCam scan, Blender editing screenshots, a MakerSpace print photograph, an AR webcam screenshot, and (optionally) the UEFN bonus screenshot. Rename the exported files above or update the references in the HTML files if different names are used.

@@ -1,0 +1,13 @@
+{
+  "name": "cs460-assignment-05",
+  "private": true,
+  "scripts": {
+    "dev": "vite 05"
+  },
+  "devDependencies": {
+    "vite": "^6.1.0"
+  },
+  "dependencies": {
+    "three": "^0.160.0"
+  }
+}
