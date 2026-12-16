@@ -1,0 +1,195 @@
+<html>
+  <head>
+    <style>
+      html, body { 
+        background-color:#000;
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        overflow: hidden !important;  
+      }
+    </style>
+    
+    <script async src="https://unpkg.com/es-module-shims@1.6.3/dist/es-module-shims.js"></script>
+    <script src="https://mrdoob.github.io/stats.js/build/stats.min.js"></script>
+    <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@latest/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@latest/examples/jsm/"
+      }
+    }
+    </script>
+
+    <script type="module">
+
+      import * as THREE from 'three';
+      import { OrbitControls } from 'three/addons/controls/OrbitControls.js'; 
+      import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';   
+      import { AnaglyphEffect } from 'three/addons/effects/AnaglyphEffect.js';
+      import {Pane} from 'https://cdn.jsdelivr.net/npm/tweakpane@4.0.5/dist/tweakpane.min.js';  
+      import { VertexNormalsHelper } from 'three/addons/helpers/VertexNormalsHelper.js';
+
+      var renderer, scene, camera, effect,controls,stats;
+      window['SCENE'] = {
+        'anaglyph': false,
+        'poly': null,
+        'blender':null,
+        'rotate_poly': false,
+        'rotate_blender':false,
+        'do_rotate_poly': function() {
+            window['SCENE']['rotate_poly'] = !window['SCENE']['rotate_poly'];
+        },
+        'do_rotate_blender':  function() {
+            window['SCENE']['rotate_blender'] = !window['SCENE']['rotate_blender'];
+        }
+        ,
+        'blender_old_material': null,
+        'change_material': function() {
+            if (!window['SCENE']['blender_old_material']) {
+            window['SCENE']['blender_old_material'] = window['SCENE']['blender'].material.clone();
+            window['SCENE']['blender'].material = new THREE.MeshNormalMaterial();
+            } else {
+            window['SCENE']['blender'].material = window['SCENE']['blender_old_material'].clone();
+            window['SCENE']['blender_old_material'] = null;
+                }
+        },
+        'blender_helper':null
+      };
+      window.onload = function() {
+
+        scene = new THREE.Scene();
+        // setup the camera
+        var fov = 75;
+        var ratio = window.innerWidth / window.innerHeight;
+        var zNear = .1;
+        var zFar = 10000;
+        camera = new THREE.PerspectiveCamera( fov, ratio, zNear, zFar );
+        camera.position.set(0, 10, 0);
+
+        stats = new Stats();
+        document.body.appendChild( stats.domElement );
+
+        // create renderer and setup the canvas
+        renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize( window.innerWidth, window.innerHeight );
+        document.body.appendChild( renderer.domElement );
+            
+        // setup lights
+        var ambientLight = new THREE.AmbientLight();
+        scene.add( ambientLight );
+        var light = new THREE.DirectionalLight( 0xffffff, 5.0 );
+        light.position.set( 10, 100, 10 );
+        scene.add( light );
+
+        effect = new AnaglyphEffect(renderer);
+        effect.setSize(window.innerWidth, window.innerHeight);
+
+        // interaction
+        controls = new OrbitControls( camera, renderer.domElement );
+        var pane = new Pane();
+        var sceneui = pane.addFolder({title: 'Scene'});
+
+        sceneui.addBinding(window.SCENE, 'anaglyph', {label:'Anaglyph'});
+        sceneui.addBinding(light.position, 'x', {min:-100, max:100, label:'Light X'});
+        sceneui.addBinding(light.position, 'y', {min:-100, max:100, label:'Light Y'});
+        sceneui.addBinding(light.position, 'z', {min:-100, max:100, label:'Light Z'});
+        sceneui.addBinding(light, 'intensity', {min:0, max:10, label:'Intensity'});
+        sceneui.addBinding(ambientLight, 'color', {color: {type: 'float'},label: 'Ambient Light Color'});
+
+        var loader = new GLTFLoader();
+
+        loader.load( 'original.glb', function ( gltf ) {
+
+            scene.add( gltf.scene );
+            var poly = gltf.scenes[0].children[0];
+            //poly.scale.x = 10;
+            //poly.scale.y = 10;
+            //poly.scale.z = 10;
+            window.SCENE.poly = poly;
+            var polyui = pane.addFolder({title: 'PolyCam Mesh'});
+            polyui.addBinding(window.SCENE.poly.material, 'wireframe');
+            polyui.addButton({title:'rotate!'}).on('click', () => {
+            window.SCENE.do_rotate_poly();
+            });    
+        } );
+        loader.load('modified.glb',function(gltf){
+            scene.add(gltf.scene);
+            var blender = gltf.scenes[0].children[0];
+
+            blender.quaternion.w = 1;
+            blender.quaternion.x = 0;
+            blender.quaternion.y = 0;
+            blender.quaternion.z = 0;
+
+            blender.translateY(-5);
+            window.SCENE.blender = blender;
+
+            var helper = new VertexNormalsHelper( blender, 0.1, 'blue' );
+            helper.visible = false;
+            var blenderui = pane.addFolder({title: 'Blender Mesh'});
+            blenderui.addBinding(helper, 'visible', {label:'Show normals!'});
+            scene.add(helper);
+            window.SCENE.blender_helper = helper;
+            blenderui.addButton({title:'rotate!'}).on('click', () => {
+            window.SCENE.do_rotate_blender();
+            });
+            blenderui.addButton({title:'Change Material!'}).on('click', () => {
+                window.SCENE.change_material();
+            });
+        });
+
+        // call animation/rendering loop
+        animate();
+        
+      };
+
+      function animate() {
+        requestAnimationFrame(animate);
+
+        if (window.SCENE.poly) {
+
+            var q = new THREE.Quaternion();
+
+            if (window.SCENE.rotate_poly) {
+                q.setFromAxisAngle(new THREE.Vector3(0, 1, 0),Math.PI);
+                // TODO .. setup 180 degree quaternion
+                window.SCENE.poly.quaternion.slerp( q, 0.01 );
+            } else {
+                q.identity();
+                // TODO reset quaternion to identity!
+                window.SCENE.poly.quaternion.slerp( q, 0.01 );
+            }
+        }
+        
+        if (window.SCENE.blender) {
+
+            var qb = new THREE.Quaternion();
+
+            if (window.SCENE.rotate_blender) {
+                qb.setFromAxisAngle(new THREE.Vector3(0, 1, 0),Math.PI);
+                // TODO .. setup 180 degree quaternion
+                window.SCENE.blender.quaternion.slerp( qb, 0.01 );
+                window.SCENE.blender_helper.update();
+            } else {
+                qb.identity();
+                // TODO reset quaternion to identity!
+                window.SCENE.blender.quaternion.slerp( qb, 0.01 );
+                window.SCENE.blender_helper.update()
+            }
+        }
+           
+        if (window.SCENE.anaglyph) {
+            effect.render(scene, camera);
+        } else {
+            renderer.render(scene, camera);
+        }
+        stats.update();
+    }
+
+        
+      
+    </script>
+  </head>
+  <body></body>
+</html>
