@@ -1,0 +1,52 @@
+<html>
+  <head>
+    <style>
+        html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+    }
+
+    canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+    }
+    </style>
+    <script async src="https://unpkg.com/es-module-shims@1.6.3/dist/es-module-shims.js"></script>
+
+    <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@latest/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@latest/examples/jsm/"
+      }
+    }
+    </script>
+
+     <script src="https://cdn.babylonjs.com/babylon.js"></script>
+    <script src="https://cdn.babylonjs.com/loaders/babylon.glTF2FileLoader.min.js"></script>
+
+    <script type="module">
+
+      var canvas = document.getElementById('canvas');
+      let engine = new BABYLON.WebGPUEngine(canvas, { antialiasing: true });
+      await engine.initAsync();
+      const scene = new BABYLON.Scene(engine);
+     
+      await BABYLON.SceneLoader.AppendAsync('', 'original.glb', scene);
+      scene.createDefaultCameraOrLight(true, true, true);
+      scene.activeCamera.attachControl(canvas, true);
+      engine.runRenderLoop(() => scene.render());
+      addEventListener('resize', () => engine.resize());
+        
+      
+    </script>
+  </head>
+  <body>
+
+    <canvas id="canvas"></canvas>
+  </body>
+</html>
