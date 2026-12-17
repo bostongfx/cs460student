@@ -24,6 +24,10 @@ import { Pane } from 'https://cdn.jsdelivr.net/npm/tweakpane@4.0.5/dist/tweakpan
 
 let camera, scene, renderer, effect, controls, stats, directionalLight, ambientLight;
 let blenderHelper;
+const normalMaterial = () => new THREE.MeshNormalMaterial({
+  flatShading: true,
+  side: THREE.DoubleSide
+});
 
 window.SCENE = {
   anaglyph: false,
@@ -47,8 +51,8 @@ window.SCENE = {
       }));
       this.blender_meshes.forEach(({ mesh }) => {
         mesh.material = Array.isArray(mesh.material)
-          ? mesh.material.map(() => new THREE.MeshNormalMaterial())
-          : new THREE.MeshNormalMaterial();
+          ? mesh.material.map(() => normalMaterial())
+          : normalMaterial();
       });
     } else {
       this.blender_old_material.forEach(({ mesh, material }) => {
@@ -152,6 +156,7 @@ window.onload = () => {
     gltf.scene.traverse((object) => {
       if (object.isMesh) window.SCENE.blender_meshes.push({ mesh: object });
     });
+    if (!blender.geometry.attributes.normal) blender.geometry.computeVertexNormals();
     blenderHelper = new VertexNormalsHelper(blender, 0.1, 0x4488ff);
     blenderHelper.visible = false;
     scene.add(blenderHelper);
