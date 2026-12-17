@@ -113,6 +113,9 @@ window.onload = () => {
   sceneui.addBinding(ambientLight, 'color', { label: 'Ambient color' });
 
   const loader = new GLTFLoader();
+  const blenderui = pane.addFolder({ title: 'Blender Mesh' });
+  blenderui.addButton({ title: 'Change Material!' }).on('click', () => window.SCENE.change_material());
+  blenderui.addButton({ title: 'rotate!' }).on('click', () => window.SCENE.do_rotate_blender());
   loadModel(loader, 'poly.glb', (gltf) => {
     const poly = meshFromGLTF(gltf);
     poly.scale.setScalar(10);
@@ -136,10 +139,7 @@ window.onload = () => {
     blenderHelper.visible = false;
     scene.add(blenderHelper);
     window.SCENE.blender_helper = blenderHelper;
-    const blenderui = pane.addFolder({ title: 'Blender Mesh' });
     blenderui.addBinding(blenderHelper, 'visible', { label: 'Show normals!' });
-    blenderui.addButton({ title: 'Change Material!' }).on('click', () => window.SCENE.change_material());
-    blenderui.addButton({ title: 'rotate!' }).on('click', () => window.SCENE.do_rotate_blender());
   });
 
   addEventListener('resize', () => {
