@@ -17,3 +17,9 @@
 - [ ] Part 7: Verify GitHub Pages, attach the required screenshots/photos, create the pull request, and submit the course form.
 
 The optional UEFN and Babylon.js material bonuses are not required for the base assignment.
+
+## Bonus preparation
+
+- [x] WebGPU materials bonus code — `webgpu_bonus.html`
+- [x] UEFN import guide — `UEFN_BONUS.md`
+- [ ] UEFN island placement, play-test, and screenshot

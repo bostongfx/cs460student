@@ -6,6 +6,8 @@ The code deliverables are ready in this folder:
 - `ar.html` loads the TinkerCad scene and DigitalRealm asset on a Hiro marker.
 - `ar.html` also displays the selected DigitalRealm water-well and mortar/pestle PNG previews as image planes when Hiro is detected.
 - `webgpu.html` loads `poly.glb` with Babylon.js WebGPU.
+- `webgpu_bonus.html` applies a Babylon.js PBR metallic/roughness, clear-coat, emissive material to `poly.glb` with an environment texture.
+- `UEFN_BONUS.md` documents the Fortnite/UEFN import and screenshot steps for `edited.glb`.
 - `aframe-ar.js`, `patt.hiro`, and `camera_para.dat` are local AR.js runtime, Hiro marker, and camera calibration assets used by `ar.html`.
 
 ## Required local assets
