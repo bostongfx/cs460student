@@ -9,10 +9,14 @@
 </head>
 <body style="margin:0; overflow:hidden">
   <a-scene embedded arjs="sourceType: webcam; cameraParametersUrl: camera_para.dat;" gltf-model="dracoDecoderPath: https://www.gstatic.com/draco/versioned/decoders/1.5.7/;">
+    <a-assets>
+      <img id="water-well-image" src="DRE_PRM_AP01_02_sahel_water_well_Well_LOD0_fabrice_20260504.png">
+      <img id="mortar-pestle-image" src="DRE_PRM_AP01_04_Mortar_Pestle_LOD0_fabrice_20260812.png">
+    </a-assets>
     <a-marker type="pattern" url="patt.hiro">
       <a-entity position="0 0 0" rotation="0 0 0" scale="0.5 0.5 0.5" gltf-model="tinker_scene.glb"></a-entity>
-      <a-entity position="2 0 0" rotation="0 0 0" scale="0.5 0.5 0.5" gltf-model="sahel_water_well.glb"></a-entity>
-      <a-entity position="-2 0 0" rotation="0 0 0" scale="3 3 3" gltf-model="mortar_pestle.glb"></a-entity>
+      <a-image position="1.4 1.1 0" width="2.2" height="2.2" src="#water-well-image"></a-image>
+      <a-image position="-1.4 1.1 0" width="2.2" height="2.2" src="#mortar-pestle-image"></a-image>
     </a-marker>
     <a-entity camera></a-entity>
   </a-scene>

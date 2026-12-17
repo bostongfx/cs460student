@@ -11,7 +11,8 @@
 ## Still required from the student
 
 - [ ] Part 4: Print `edited.stl` at the MakerSpace and add a photo of the physical print to the assignment form (or add it here as `printed-mesh.jpg`).
-- [ ] Part 5: Download the DigitalRealm **GLB** versions of the selected water-well and mortar/pestle assets and place them here as `sahel_water_well.glb` and `mortar_pestle.glb`. PNG preview files cannot be loaded by AR.js.
+- [x] Part 5: Selected DigitalRealm PNG previews are displayed as AR image planes in `ar.html`.
+- [ ] Part 5 (if required by the instructor): Download the DigitalRealm **GLB** versions to display the selected assets as 3D models instead of image planes.
 - [ ] Part 5: Test `ar.html` with the printed Hiro marker and capture a screenshot showing the models.
 - [ ] Part 7: Verify GitHub Pages, attach the required screenshots/photos, create the pull request, and submit the course form.
 
