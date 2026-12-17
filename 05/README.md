@@ -22,3 +22,5 @@ mortar_pestle.glb    # selected DigitalRealm mortar-and-pestle asset
 ```
 
 The assignment also requires evidence that cannot be generated in code: a PolyCam scan, Blender editing screenshots, a MakerSpace print photograph, an AR webcam screenshot, and (optionally) the UEFN bonus screenshot. Rename the exported files above or update the references in the HTML files if different names are used.
+
+See [SUBMISSION_CHECKLIST.md](./SUBMISSION_CHECKLIST.md) for the completion status and remaining physical/submission steps.
