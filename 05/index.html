@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CS460 Assignment 5 — PolyCam and Blender</title>
+<style>
+html,body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:#000; }
+canvas { display:block; width:100%; height:100%; }
+#status { position:fixed; left:12px; bottom:12px; color:white; font:14px system-ui; pointer-events:none; }
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+</script>
+<script src="https://mrdoob.github.io/stats.js/build/stats.min.js"></script>
+</head>
+<body>
+<div id="status">Loading models…</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { AnaglyphEffect } from 'three/addons/effects/AnaglyphEffect.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { VertexNormalsHelper } from 'three/addons/helpers/VertexNormalsHelper.js';
+import { Pane } from 'https://cdn.jsdelivr.net/npm/tweakpane@4.0.5/dist/tweakpane.min.js';
+
+const FILES = { poly: 'poly.glb', blender: 'edited.glb' };
+const MODEL_SCALE = { poly: 10, blender: 10 };
+let scene, camera, renderer, controls, effect, stats, pane, light, ambient;
+const identity = new THREE.Quaternion(0, 0, 0, 1);
+const halfTurn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+const S = window.SCENE = {
+  anaglyph: false, poly: null, blender: null,
+  rotate_poly: false, rotate_blender: false,
+  wireframe: false, showNormals: false, ambientColor: '#ffffff',
+  blender_helper: [], blender_old_material: null,
+  do_rotate_poly() { S.rotate_poly = !S.rotate_poly; },
+  do_rotate_blender() { S.rotate_blender = !S.rotate_blender; },
+  change_material() {
+    if (!S.blender) return;
+    if (!S.blender_old_material) {
+      S.blender_old_material = new Map();
+      S.blender.traverse(mesh => {
+        if (!mesh.isMesh) return;
+        S.blender_old_material.set(mesh, mesh.material);
+        mesh.material = Array.isArray(mesh.material)
+          ? mesh.material.map(() => new THREE.MeshNormalMaterial())
+          : new THREE.MeshNormalMaterial();
+      });
+    } else {
+      for (const [mesh, original] of S.blender_old_material) {
+        for (const m of [].concat(mesh.material)) m.dispose();
+        mesh.material = original;
+      }
+      S.blender_old_material = null;
+    }
+  }
+};
+
+window.onload = async function () {
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x000000);
+  camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 10000);
+  camera.position.set(0, 10, 15);
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setSize(innerWidth, innerHeight);
+  document.body.appendChild(renderer.domElement);
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  effect = new AnaglyphEffect(renderer);
+  effect.setSize(innerWidth, innerHeight);
+  light = new THREE.DirectionalLight(0xffffff, 3);
+  light.position.set(5, 10, 8);
+  scene.add(light);
+  ambient = new THREE.AmbientLight(0xffffff, 0.8);
+  scene.add(ambient);
+  stats = new Stats();
+  document.body.appendChild(stats.dom);
+  pane = new Pane();
+  const sceneui = pane.addFolder({title:'Scene'});
+  sceneui.addBinding(S, 'anaglyph');
+  for (const axis of ['x','y','z']) {
+    sceneui.addBinding(light.position, axis, {min:-100,max:100,label:'Light '+axis.toUpperCase()});
+  }
+  sceneui.addBinding(light, 'intensity', {min:0,max:10,label:'Intensity'});
+  sceneui.addBinding(S, 'ambientColor', {label:'AmbientLight Color',view:'color'})
+    .on('change', e => ambient.color.set(e.value));
+  const polyui = pane.addFolder({title:'PolyCam Mesh'});
+  polyui.addBinding(S,'wireframe').on('change', e => {
+    S.poly?.traverse(mesh => {
+      if (mesh.isMesh) for (const material of [].concat(mesh.material)) material.wireframe = e.value;
+    });
+  });
+  polyui.addButton({title:'rotate!'}).on('click', () => S.do_rotate_poly());
+  const blenderui = pane.addFolder({title:'Blender Mesh'});
+  blenderui.addBinding(S,'showNormals',{label:'Show normals!'}).on('change', e => {
+    for (const h of S.blender_helper) h.visible = e.value;
+  });
+  blenderui.addButton({title:'Change Material'}).on('click', () => S.change_material());
+  blenderui.addButton({title:'rotate!'}).on('click', () => S.do_rotate_blender());
+  window.addEventListener('resize', resize);
+  animate();
+
+  const loader = new GLTFLoader();
+  const draco = new DRACOLoader();
+  draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+  loader.setDRACOLoader(draco);
+  const errors = [];
+  await Promise.all(Object.entries(FILES).map(async ([key, file]) => {
+    try {
+      const gltf = await loader.loadAsync(file);
+      const model = gltf.scene;
+      // Reset the imported root mesh rotation, as required by the assignment.
+      // Preserve child transforms when the GLB has multiple meshes.
+      if (model.children.length === 1) model.children[0].quaternion.identity();
+      model.quaternion.identity();
+      model.scale.multiplyScalar(MODEL_SCALE[key]);
+      model.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(model);
+      if (box.isEmpty()) throw new Error('No visible geometry');
+      const center = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      // Center the pivot so slerp rotates each model in place.
+      model.position.sub(center);
+      const pivot = new THREE.Group();
+      pivot.add(model);
+      pivot.userData.width = size.x;
+      pivot.quaternion.copy(identity);
+      scene.add(pivot);
+      S[key] = pivot;
+      if (key === 'poly') {
+        pivot.traverse(mesh => {
+          if (mesh.isMesh) for (const material of [].concat(mesh.material)) material.wireframe = S.wireframe;
+        });
+      } else {
+        pivot.updateMatrixWorld(true);
+        pivot.traverse(mesh => {
+          if (!mesh.isMesh || !mesh.geometry.attributes.normal) return;
+          const helper = new VertexNormalsHelper(mesh, Math.max(size.length() * .015, .001), 0x4488ff);
+          helper.visible = S.showNormals;
+          S.blender_helper.push(helper);
+          scene.add(helper);
+        });
+      }
+    } catch (error) {
+      console.error(file, error);
+      errors.push(file + ': ' + error.message);
+    }
+  }));
+  if (S.poly && S.blender) {
+    const a = S.poly.userData.width, b = S.blender.userData.width;
+    const gap = Math.max(a,b) * .25;
+    S.poly.position.x = -(b + gap) / 2;
+    S.blender.position.x = (a + gap) / 2;
+  }
+  fitCamera();
+  document.getElementById('status').textContent = errors.length ? errors.join(' | ') : 'PolyCam (left) • Blender (right)';
+};
+
+function fitCamera() {
+  const box = new THREE.Box3();
+  for (const model of [S.poly, S.blender]) if (model) box.expandByObject(model);
+  if (box.isEmpty()) return;
+  const sphere = box.getBoundingSphere(new THREE.Sphere());
+  const radius = Math.max(sphere.radius, .001);
+  const vfov = THREE.MathUtils.degToRad(camera.fov);
+  const hfov = 2 * Math.atan(Math.tan(vfov/2) * camera.aspect);
+  const distance = radius / Math.sin(Math.min(vfov,hfov)/2) * 1.25;
+  camera.position.copy(sphere.center).addScaledVector(new THREE.Vector3(0, .65, 1).normalize(), distance);
+  camera.near = Math.max(radius / 1000, .00001);
+  camera.far = Math.max(10000, distance * 100);
+  camera.updateProjectionMatrix();
+  controls.target.copy(sphere.center);
+  controls.update();
+}
+function resize() {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+  effect.setSize(innerWidth,innerHeight);
+}
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  if (S.poly) S.poly.quaternion.slerp(S.rotate_poly ? halfTurn : identity, .01);
+  if (S.blender) {
+    S.blender.quaternion.slerp(S.rotate_blender ? halfTurn : identity, .01);
+    S.blender.updateMatrixWorld(true);
+    for (const h of S.blender_helper) if (h.visible) h.update();
+  }
+  if (S.anaglyph) effect.render(scene,camera);
+  else renderer.render(scene,camera);
+  stats.update();
+}
+</script>
+</body>
+</html>

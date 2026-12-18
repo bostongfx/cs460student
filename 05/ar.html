@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CS460 Assignment 5 — AR</title>
+<script src="https://aframe.io/releases/1.3.0/aframe.min.js"></script>
+<script src="https://cs460.org/js/aframe-ar.js"></script>
+</head>
+<body style="margin:0; overflow:hidden;">
+<a-scene embedded arjs="sourceType: webcam; debugUIEnabled: false;" vr-mode-ui="enabled: false"
+ gltf-model="dracoDecoderPath: https://www.gstatic.com/draco/versioned/decoders/1.5.7/;">
+  <a-marker preset="hiro">
+    <a-entity position="0 0 0" rotation="0 0 0" scale="0.05 0.05 0.05" gltf-model="url(./tinker.glb)"></a-entity>
+    <a-entity position="0 2 0" rotation="0 0 0" scale="1 1 1" gltf-model="url(./digitalrealm.glb)"></a-entity>
+  </a-marker>
+  <a-entity camera></a-entity>
+</a-scene>
+</body>
+</html>

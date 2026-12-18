@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CS460 Assignment 5 — WebGPU PBR Material Lab</title>
+<script src="https://cdn.babylonjs.com/babylon.js"></script>
+<script src="https://cdn.babylonjs.com/loaders/babylon.glTF2FileLoader.min.js"></script>
+<style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#111;color:#eee;font:14px system-ui}canvas{display:block;width:100%;height:100%;touch-action:none}aside{position:fixed;top:12px;right:12px;width:230px;padding:15px;background:#171b23ed;border:1px solid #4b5563;border-radius:10px}h2{font-size:17px;margin:0 0 12px}label{display:block;margin:9px 0}input[type=range],select{width:100%}select,button{background:#303947;color:white;padding:7px;border:1px solid #667085;border-radius:5px}#status{position:fixed;left:12px;bottom:12px;max-width:65%;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="renderCanvas"></canvas>
+<aside><h2>PBR material lab · WebGPU</h2>
+<label>Material <select id="preset"><option value="original">Original scan</option><option value="gold">Polished gold</option><option value="ceramic">Glazed ceramic</option><option value="copper">Brushed copper</option><option value="iridescent">Iridescent coating</option><option value="custom">Custom</option></select></label>
+<label>Base color <input id="color" type="color" value="#d4af37"></label>
+<label>Metallic <output id="metallicValue">1</output><input id="metallic" type="range" min="0" max="1" step="0.01" value="1"></label>
+<label>Roughness <output id="roughnessValue">0.2</output><input id="roughness" type="range" min="0" max="1" step="0.01" value="0.2"></label>
+<label>Clear coat <output id="coatValue">0</output><input id="coat" type="range" min="0" max="1" step="0.01" value="0"></label>
+<label>Iridescence <output id="iridescenceValue">0</output><input id="iridescence" type="range" min="0" max="1" step="0.01" value="0"></label>
+<button id="reset">Restore original texture</button></aside>
+<div id="status">Loading WebGPU…</div>
+<script type="module">
+const $ = id => document.getElementById(id);
+const canvas = $('renderCanvas');
+try {
+  if (!navigator.gpu) throw new Error('WebGPU unavailable in this browser.');
+  const engine = new BABYLON.WebGPUEngine(canvas,{antialiasing:true});
+  await engine.initAsync();
+  const scene = new BABYLON.Scene(engine);
+  scene.clearColor = new BABYLON.Color4(.045,.055,.08,1);
+  await BABYLON.SceneLoader.AppendAsync('./','poly.glb',scene);
+  scene.createDefaultCameraOrLight(true,true,true);
+  scene.activeCamera.attachControl(canvas,true);
+  // Image-based reflections make the metallic and clear-coat effects visible.
+  scene.createDefaultEnvironment({createGround:false,createSkybox:false});
+  scene.environmentIntensity = 1.1;
+  const meshes = scene.meshes.filter(mesh => mesh.getTotalVertices() > 0 && mesh.material);
+  if (!meshes.length) throw new Error('No textured meshes found in poly.glb');
+  const originals = new Map(meshes.map(mesh => [mesh,mesh.material]));
+  const pbr = new BABYLON.PBRMaterial('Material Lab',scene);
+  const presets = {
+    gold: ['#d4af37',1,.18,.15,0],
+    ceramic: ['#2b79cf',0,.25,1,0],
+    copper: ['#b87333',1,.43,0,0],
+    iridescent: ['#8866cc',.55,.18,.6,1]
+  };
+  const fields = ['color','metallic','roughness','coat','iridescence'];
+  function update() {
+    const original = $('preset').value === 'original';
+    for (const name of fields.slice(1)) $(name+'Value').value = $(name).value;
+    if (original) { for (const [mesh,material] of originals) mesh.material = material; return; }
+    pbr.albedoColor = BABYLON.Color3.FromHexString($('color').value).toLinearSpace();
+    pbr.metallic = Number($('metallic').value);
+    pbr.roughness = Number($('roughness').value);
+    pbr.clearCoat.isEnabled = Number($('coat').value) > 0;
+    pbr.clearCoat.intensity = Number($('coat').value);
+    pbr.clearCoat.roughness = .12;
+    pbr.iridescence.isEnabled = Number($('iridescence').value) > 0;
+    pbr.iridescence.intensity = Number($('iridescence').value);
+    pbr.iridescence.minimumThickness = 100;
+    pbr.iridescence.maximumThickness = 500;
+    for (const mesh of meshes) mesh.material = pbr;
+  }
+  $('preset').addEventListener('change', () => {
+    const values = presets[$('preset').value];
+    if (values) fields.forEach((key,i) => $(key).value = values[i]);
+    update();
+  });
+  for (const name of fields) $(name).addEventListener('input',() => { $('preset').value='custom'; update(); });
+  $('reset').addEventListener('click',() => { $('preset').value='original'; update(); });
+  update();
+  engine.runRenderLoop(() => scene.render());
+  addEventListener('resize',() => engine.resize());
+  $('status').textContent = 'WebGPU active • Orbit with mouse • Try each material preset';
+} catch(error) { console.error(error); $('status').textContent = error.message; }
+</script>
+</body>
+</html>
