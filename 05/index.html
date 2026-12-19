@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>CS460 Assignment 5 - Apple</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background: black;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+
+  <!-- 12. Stats.js widget -->
+  <script src="https://mrdoob.github.io/stats.js/build/stats.min.js"></script>
+
+  <!-- 1. Three.js imports -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+<script type="module">
+  import * as THREE from 'three';
+  import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+  import { AnaglyphEffect } from 'three/addons/effects/AnaglyphEffect.js';
+  import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+  import { VertexNormalsHelper } from 'three/addons/helpers/VertexNormalsHelper.js';
+  import { Pane } from 'https://cdn.jsdelivr.net/npm/tweakpane@4.0.5/dist/tweakpane.min.js';
+
+  var renderer, scene, camera, controls, effect;
+  var light, ambientLight;
+  var stats;
+  var pane;
+
+  //
+  // SETTINGS and HELPER for TWEAKPANE
+  //
+  window['SCENE'] = {
+
+    'anaglyph': false,
+
+    // 10. PolyCam mesh + rotation
+    'poly': null,
+    'rotate_poly': false,
+    'do_rotate_poly': function() {
+      window['SCENE']['rotate_poly'] = !window['SCENE']['rotate_poly'];
+    },
+
+    // 11. Blender mesh + rotation + normals + material
+    'blender': null,
+    'blender_helper': null,
+    'rotate_blender': false,
+    'do_rotate_blender': function() {
+      window['SCENE']['rotate_blender'] = !window['SCENE']['rotate_blender'];
+    },
+
+    'blender_old_material': null,
+    'change_material': function() {
+
+      if (!window['SCENE']['blender_old_material']) {
+
+        window['SCENE']['blender_old_material'] = window['SCENE']['blender'].material.clone();
+
+        window['SCENE']['blender'].material = new THREE.MeshNormalMaterial();
+
+      } else {
+
+        window['SCENE']['blender'].material = window['SCENE']['blender_old_material'].clone();
+
+        window['SCENE']['blender_old_material'] = null;
+
+      }
+
+    }
+
+  };
+
+  window.onload = function() {
+
+    // 1. Boilerplate: scene, camera, renderer, controls, anaglyph
+    scene = new THREE.Scene();
+
+    var fov = 60;
+    var ratio = window.innerWidth / window.innerHeight;
+    var zNear = 0.1;
+    var zFar = 10000;
+    camera = new THREE.PerspectiveCamera(fov, ratio, zNear, zFar);
+    camera.position.set(0, 30, 90);
+
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setClearColor(0x000000);
+    document.body.appendChild(renderer.domElement);
+
+    effect = new AnaglyphEffect(renderer);
+    effect.setSize(window.innerWidth, window.innerHeight);
+
+    controls = new OrbitControls(camera, renderer.domElement);
+
+    // 12. Stats.js widget (after renderer is configured)
+    stats = new Stats();
+    document.body.appendChild(stats.domElement);
+
+    // 2. Lights: one directional + one ambient
+    light = new THREE.DirectionalLight(0xffffff, 3);
+    light.position.set(2, 41, 54);
+    scene.add(light);
+
+    ambientLight = new THREE.AmbientLight(0x333333);
+    scene.add(ambientLight);
+
+    // 8. Tweakpane UI
+    pane = new Pane();
+
+    // 9. Scene panel
+    var sceneui = pane.addFolder({ title: 'Scene' });
+    sceneui.addBinding(window.SCENE, 'anaglyph');
+    sceneui.addBinding(light.position, 'x', { min: -100, max: 100, label: 'Light X' });
+    sceneui.addBinding(light.position, 'y', { min: -100, max: 100, label: 'Light Y' });
+    sceneui.addBinding(light.position, 'z', { min: -100, max: 100, label: 'Light Z' });
+    sceneui.addBinding(light, 'intensity', { min: 0, max: 10, label: 'Intensity' });
+    sceneui.addBinding(ambientLight, 'color', { color: { type: 'float' }, label: 'AmbientLight Color' });
+
+    // create the mesh folders now so they always appear in this order
+    var polyui = pane.addFolder({ title: 'PolyCam Mesh' });
+    var blenderui = pane.addFolder({ title: 'Blender Mesh' });
+
+    var loader = new GLTFLoader();
+
+    // 3. + 4. Load the original PolyCam mesh
+    loader.load('poly.glb', function(gltf) {
+
+      scene.add(gltf.scene);
+
+      var poly = gltf.scenes[0].children[0];
+
+      poly.scale.x = 10;
+      poly.scale.y = 10;
+      poly.scale.z = 10;
+
+      // 6. identity quaternion (no rotation)
+      poly.quaternion.w = 1;
+      poly.quaternion.x = 0;
+      poly.quaternion.y = 0;
+      poly.quaternion.z = 0;
+
+      // move left so the meshes don't overlap
+      poly.translateX(-20);
+
+      window.SCENE.poly = poly;
+
+      // 10. wireframe + rotate button
+      polyui.addBinding(window.SCENE.poly.material, 'wireframe');
+      polyui.addButton({ title: 'rotate!' }).on('click', () => {
+        window.SCENE.do_rotate_poly();
+      });
+
+    });
+
+    // 5. Load the edited Blender mesh
+    loader.load('apple.glb', function(gltf) {
+
+      scene.add(gltf.scene);
+
+      var blender = gltf.scenes[0].children[0];
+
+      blender.scale.x = 10;
+      blender.scale.y = 10;
+      blender.scale.z = 10;
+
+      // 6. identity quaternion (no rotation)
+      blender.quaternion.w = 1;
+      blender.quaternion.x = 0;
+      blender.quaternion.y = 0;
+      blender.quaternion.z = 0;
+
+      // move right so the meshes don't overlap
+      blender.translateX(20);
+
+      window.SCENE.blender = blender;
+
+      // 11. vertex normals helper (hidden by default)
+      blender.updateMatrixWorld(true);
+      var helper = new VertexNormalsHelper(blender, 0.3, 'blue');
+      helper.visible = false;
+      scene.add(helper);
+      window.SCENE.blender_helper = helper;
+
+      blenderui.addBinding(helper, 'visible', { label: 'Show normals!' });
+      blenderui.addButton({ title: 'Change Material' }).on('click', () => {
+        window.SCENE.change_material();
+      });
+      blenderui.addButton({ title: 'rotate!' }).on('click', () => {
+        window.SCENE.do_rotate_blender();
+      });
+
+    });
+
+    window.addEventListener('resize', onWindowResize);
+
+    animate();
+
+  };
+
+  function onWindowResize() {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    effect.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  // target rotations used for slerping
+  var q180 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+  var qIdentity = new THREE.Quaternion(0, 0, 0, 1);
+
+  function animate() {
+
+    requestAnimationFrame(animate);
+
+    // 10. PolyCam rotation
+    if (window.SCENE.poly) {
+      if (window.SCENE.rotate_poly) {
+
+        // 180 degree quaternion around the Y axis
+        var q = q180;
+        window.SCENE.poly.quaternion.slerp(q, 0.01);
+
+      } else {
+
+        // reset quaternion to identity
+        var q = qIdentity;
+        window.SCENE.poly.quaternion.slerp(q, 0.01);
+
+      }
+    }
+
+    // 11. Blender rotation (normals helper follows the mesh)
+    if (window.SCENE.blender) {
+      if (window.SCENE.rotate_blender) {
+        window.SCENE.blender.quaternion.slerp(q180, 0.01);
+      } else {
+        window.SCENE.blender.quaternion.slerp(qIdentity, 0.01);
+      }
+
+      if (window.SCENE.blender_helper && window.SCENE.blender_helper.visible) {
+        window.SCENE.blender.updateMatrixWorld(true);
+        window.SCENE.blender_helper.update();
+      }
+    }
+
+    controls.update();
+
+    if (window.SCENE.anaglyph) {
+      effect.render(scene, camera);
+    } else {
+      renderer.render(scene, camera);
+    }
+
+    // 12. update stats every frame
+    stats.update();
+
+  }
+</script>
+</body>
+</html>
