@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>WebGPU</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+    #renderCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+    }
+    #msg {
+      position: absolute; top: 10px; left: 10px;
+      color: white; font-family: sans-serif;
+    }
+  </style>
+  <script src="https://cdn.babylonjs.com/babylon.js"></script>
+  <script src="https://cdn.babylonjs.com/loaders/babylon.glTF2FileLoader.min.js"></script>
+</head>
+<body>
+  <canvas id="renderCanvas"></canvas>
+  <div id="msg"></div>
+
+  <script type="module">
+    const canvas = document.getElementById('renderCanvas');
+
+    if (!(await BABYLON.WebGPUEngine.IsSupportedAsync)) {
+      document.getElementById('msg').innerText =
+        'WebGPU is not supported/enabled in this browser - see Avanith\'s slides.';
+    }
+
+    let engine = new BABYLON.WebGPUEngine(canvas, { antialiasing: true });
+    await engine.initAsync();
+
+    const scene = new BABYLON.Scene(engine);
+
+    await BABYLON.SceneLoader.AppendAsync('', 'poly.glb', scene);
+
+    scene.createDefaultCameraOrLight(true, true, true);
+    scene.activeCamera.attachControl(canvas, true);
+
+    engine.runRenderLoop(() => scene.render());
+    addEventListener('resize', () => engine.resize());
+  </script>
+</body>
+</html>
