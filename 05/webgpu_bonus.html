@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>CS460 Assignment 5 - WebGPU Bonus (PBR Materials)</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      width: 100%;
+      height: 100%;
+      font-family: monospace;
+    }
+    #renderCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+    }
+    #ui {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      background: rgba(30, 30, 40, 0.85);
+      padding: 10px;
+      border-radius: 6px;
+    }
+    #ui .title {
+      color: #eee;
+      font-size: 13px;
+      margin-bottom: 4px;
+    }
+    #ui button {
+      font-family: monospace;
+      font-size: 13px;
+      padding: 6px 10px;
+      border: none;
+      border-radius: 4px;
+      background: #c8c8d0;
+      cursor: pointer;
+    }
+    #ui button.active {
+      background: #ffb347;
+      font-weight: bold;
+    }
+  </style>
+
+  <!-- Babylon.js + glTF loader -->
+  <script src="https://cdn.babylonjs.com/babylon.js"></script>
+  <script src="https://cdn.babylonjs.com/loaders/babylon.glTF2FileLoader.min.js"></script>
+</head>
+<body>
+  <canvas id="renderCanvas"></canvas>
+
+  <div id="ui">
+    <div class="title">PBR Materials</div>
+    <button data-mat="original" class="active">Original</button>
+    <button data-mat="candy">Candy Apple (clear coat)</button>
+    <button data-mat="gold">Golden Apple (metallic)</button>
+    <button data-mat="chrome">Chrome Apple</button>
+    <button data-mat="glass">Glass Apple (refraction)</button>
+    <button data-mat="iridescent">Iridescent Apple</button>
+    <button data-mat="velvet">Velvet Apple (sheen)</button>
+  </div>
+
+  <script type="module">
+    const canvas = document.getElementById('renderCanvas');
+
+    let engine = new BABYLON.WebGPUEngine(canvas, { antialiasing: true });
+    await engine.initAsync();
+
+    const scene = new BABYLON.Scene(engine);
+
+    await BABYLON.SceneLoader.AppendAsync('', 'poly.glb', scene);
+
+    scene.createDefaultCameraOrLight(true, true, true);
+    scene.activeCamera.attachControl(canvas, true);
+
+    // environment (skybox + reflections) so the PBR materials have something to reflect
+    scene.createDefaultEnvironment({ createGround: false, createSkybox: true, skyboxSize: 100 });
+
+    // grab the loaded mesh (the one that actually has geometry)
+    const mesh = scene.meshes.find(m => m.getTotalVertices() > 0);
+    const originalMaterial = mesh.material;
+    const appleTexture = originalMaterial.albedoTexture;
+
+    // build the PBR material presets
+    function makeMaterial(name) {
+
+      const pbr = new BABYLON.PBRMaterial(name, scene);
+
+      switch (name) {
+
+        case 'candy':
+          // keep the apple texture, add a glossy clear coat layer on top
+          pbr.albedoTexture = appleTexture;
+          pbr.metallic = 0.0;
+          pbr.roughness = 0.6;
+          pbr.clearCoat.isEnabled = true;
+          pbr.clearCoat.intensity = 1.0;
+          pbr.clearCoat.roughness = 0.05;
+          break;
+
+        case 'gold':
+          pbr.albedoColor = new BABYLON.Color3(1.0, 0.77, 0.34);
+          pbr.metallic = 1.0;
+          pbr.roughness = 0.2;
+          break;
+
+        case 'chrome':
+          pbr.albedoColor = new BABYLON.Color3(0.95, 0.95, 0.95);
+          pbr.metallic = 1.0;
+          pbr.roughness = 0.02;
+          break;
+
+        case 'glass':
+          pbr.albedoColor = new BABYLON.Color3(0.9, 0.1, 0.15);
+          pbr.metallic = 0.0;
+          pbr.roughness = 0.0;
+          pbr.alpha = 0.6;
+          pbr.subSurface.isRefractionEnabled = true;
+          pbr.subSurface.refractionIntensity = 0.9;
+          pbr.subSurface.indexOfRefraction = 1.5;
+          pbr.subSurface.tintColor = new BABYLON.Color3(0.9, 0.2, 0.25);
+          break;
+
+        case 'iridescent':
+          pbr.albedoColor = new BABYLON.Color3(0.15, 0.15, 0.2);
+          pbr.metallic = 1.0;
+          pbr.roughness = 0.15;
+          pbr.iridescence.isEnabled = true;
+          pbr.iridescence.intensity = 1.0;
+          pbr.iridescence.minimumThickness = 100;
+          pbr.iridescence.maximumThickness = 600;
+          break;
+
+        case 'velvet':
+          pbr.albedoTexture = appleTexture;
+          pbr.metallic = 0.0;
+          pbr.roughness = 1.0;
+          pbr.sheen.isEnabled = true;
+          pbr.sheen.intensity = 1.0;
+          pbr.sheen.color = new BABYLON.Color3(1.0, 0.6, 0.7);
+          break;
+      }
+
+      return pbr;
+    }
+
+    const materials = { original: originalMaterial };
+    for (const name of ['candy', 'gold', 'chrome', 'glass', 'iridescent', 'velvet']) {
+      materials[name] = makeMaterial(name);
+    }
+
+    // buttons switch mesh.material
+    document.querySelectorAll('#ui button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        mesh.material = materials[btn.dataset.mat];
+        document.querySelectorAll('#ui button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+      });
+    });
+
+    engine.runRenderLoop(() => scene.render());
+    addEventListener('resize', () => engine.resize());
+  </script>
+</body>
+</html>
