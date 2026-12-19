@@ -1,0 +1,140 @@
+{
+  "checkedAt": "2026-12-14T00:22:20.143Z",
+  "reports": [
+    {
+      "venueId": "henrykow",
+      "initialObjects": 0,
+      "status": "passed",
+      "cameraModes": [
+        "orbit",
+        "look",
+        "fly",
+        "walk",
+        "design"
+      ],
+      "controls": [
+        "selection",
+        "rotation ring",
+        "position",
+        "size",
+        "male character",
+        "female character",
+        "dance start/pause",
+        "delete",
+        "duplicate",
+        "browser save/load",
+        "tabletop placement",
+        "JSON export/reload"
+      ],
+      "objectsAfterReload": 2
+    },
+    {
+      "venueId": "tullynakill-church",
+      "initialObjects": 0,
+      "status": "passed",
+      "cameraModes": [
+        "orbit",
+        "look",
+        "fly",
+        "walk",
+        "design"
+      ],
+      "controls": [
+        "selection",
+        "rotation ring",
+        "position",
+        "size",
+        "male character",
+        "female character",
+        "dance start/pause",
+        "delete",
+        "duplicate",
+        "browser save/load",
+        "tabletop placement",
+        "JSON export/reload"
+      ],
+      "objectsAfterReload": 2
+    },
+    {
+      "venueId": "lake-brienz",
+      "initialObjects": 0,
+      "status": "passed",
+      "cameraModes": [
+        "orbit",
+        "look",
+        "fly",
+        "walk",
+        "design"
+      ],
+      "controls": [
+        "selection",
+        "rotation ring",
+        "position",
+        "size",
+        "male character",
+        "female character",
+        "dance start/pause",
+        "delete",
+        "duplicate",
+        "browser save/load",
+        "tabletop placement",
+        "JSON export/reload"
+      ],
+      "objectsAfterReload": 2
+    },
+    {
+      "venueId": "scene-b82db830",
+      "initialObjects": 0,
+      "status": "passed",
+      "cameraModes": [
+        "orbit",
+        "look",
+        "fly",
+        "walk",
+        "design"
+      ],
+      "controls": [
+        "selection",
+        "rotation ring",
+        "position",
+        "size",
+        "male character",
+        "female character",
+        "dance start/pause",
+        "delete",
+        "duplicate",
+        "browser save/load",
+        "tabletop placement",
+        "JSON export/reload"
+      ],
+      "objectsAfterReload": 2
+    },
+    {
+      "venueId": "church-ruin",
+      "initialObjects": 0,
+      "status": "passed",
+      "cameraModes": [
+        "orbit",
+        "look",
+        "fly",
+        "walk",
+        "design"
+      ],
+      "controls": [
+        "selection",
+        "rotation ring",
+        "position",
+        "size",
+        "male character",
+        "female character",
+        "dance start/pause",
+        "delete",
+        "duplicate",
+        "browser save/load",
+        "tabletop placement",
+        "JSON export/reload"
+      ],
+      "objectsAfterReload": 2
+    }
+  ]
+}

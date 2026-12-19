@@ -1,0 +1,44 @@
+{
+  "title": "Henryk\u00f3w 15 XI 2026",
+  "creator": "rav (https://superspl.at/user/mccornik)",
+  "sourceUrl": "https://superspl.at/scene/5719bc6d",
+  "license": "CC BY 4.0",
+  "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
+  "sourceArchive": {
+    "filename": "Henryk\u00f3w 15 XI 2026.zip",
+    "bytes": 421124868,
+    "sha256": "2d2a127f10a6f3990ef0e4ab5e77366e8295b8ab14e5332fb7d5f03050f51c6b"
+  },
+  "sourceLodCounts": [
+    11334013,
+    5667007,
+    2833504,
+    1416752,
+    708376
+  ],
+  "selectedLod": 3,
+  "output": {
+    "path": "public/captures/henrykow.spz",
+    "bytes": 26387955,
+    "sha256": "6cd940ff9fbc269caa41780659e6fc19d94b65841c12a808c7b0b36f50444aa5",
+    "version": 3,
+    "gaussians": 1416752,
+    "shBands": 3,
+    "fractionalBits": 12,
+    "flags": 0,
+    "decodedBytes": 92088896
+  },
+  "conversion": {
+    "tool": "@playcanvas/splat-transform",
+    "version": "3.13.1",
+    "changes": "Selected published source LOD 3; quantized SPZ v3 compression. No cropping or coordinate transforms.",
+    "lossless": false
+  },
+  "validation": {
+    "archiveUnchanged": true,
+    "gzipIntegrity": true,
+    "headerAndPayloadLength": true,
+    "decoderReadBack": true,
+    "nonfiniteValues": 0
+  }
+}

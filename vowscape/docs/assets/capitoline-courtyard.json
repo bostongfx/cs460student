@@ -1,0 +1,48 @@
+{
+  "title": "Capitoline Museum Courtyard",
+  "creator": "David Fletcher (artfletch)",
+  "sourceUrl": "https://superspl.at/scene/5ab604fa",
+  "license": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceArchive": {
+    "filename": "Capitoline Museum Courtyard.zip",
+    "bytes": 1179606490,
+    "sha256": "b9fefca3b5783471652ebf3ba4407533363f64accc1e8393429eee7754480b46"
+  },
+  "input": {
+    "filename": "scene.ply",
+    "bytes": 1179605942,
+    "sha256": "72d939cf01e96b234b7b7131e0da4a5b4ae611ab77d43288cced5a889f38c386"
+  },
+  "output": {
+    "path": "public/captures/capitoline-courtyard.spz",
+    "bytes": 102277191,
+    "sha256": "03579e347bd28d306dfe2a69037d04c97865a2a0bb6dbd4fc855fb31757d543f",
+    "version": 3,
+    "gaussians": 4998324,
+    "shBands": 3,
+    "fractionalBits": 12,
+    "flags": 0,
+    "decodedBytes": 324891076
+  },
+  "conversion": {
+    "tool": "@playcanvas/splat-transform",
+    "version": "3.13.1",
+    "arguments": [
+      "--spz-version",
+      "3",
+      "scene.ply",
+      "capitoline-courtyard.spz"
+    ],
+    "changes": "Quantized SPZ v3 compression. No cropping, decimation, transforms, or SH-band removal.",
+    "lossless": false
+  },
+  "validation": {
+    "archiveUnchanged": true,
+    "gzipIntegrity": true,
+    "headerAndPayloadLength": true,
+    "browserRendering": "Chrome: loaded and visually inspected upright courtyard; orbit and zoom camera changes observed. Floor and measured scale not calibrated.",
+    "decoderReadBack": true,
+    "nonfiniteValues": 0
+  }
+}

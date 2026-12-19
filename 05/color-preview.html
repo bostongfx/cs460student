@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tinkercad export color inspection</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #151820; color: white; font: 14px system-ui; overflow: hidden; }
+    canvas { display: block; }
+    aside { position: absolute; left: 16px; top: 16px; padding: 14px; background: #000b; max-width: 440px; border-radius: 8px; }
+    h1 { margin: 0 0 8px; font-size: 18px; }
+    p { margin: 8px 0; }
+    #palette { display: flex; gap: 12px; flex-wrap: wrap; }
+    .swatch { display: inline-block; width: 20px; height: 20px; vertical-align: middle; border: 1px solid #fff8; margin-right: 5px; }
+  </style>
+  <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+  <aside>
+    <h1>FlowerBouqet-colored.glb — exported colors</h1>
+    <p id="status" role="status">Loading…</p>
+    <p id="palette"></p>
+    <label><input id="unlit" type="checkbox"> Show exported colors without lighting</label>
+    <p>Drag to orbit · Scroll to zoom. This viewer preserves the file's colors.</p>
+  </aside>
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#151820');
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    document.body.appendChild(renderer.domElement);
+    const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 10000);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    scene.add(new THREE.AmbientLight(0xffffff, 1.5));
+    const light = new THREE.DirectionalLight(0xffffff, 3);
+    light.position.set(100, 180, 100);
+    scene.add(light);
+    const materials = [];
+    try {
+      const gltf = await new GLTFLoader().loadAsync('FlowerBouqet-colored.glb');
+      const root = gltf.scene;
+      scene.add(root);
+      const colors = new Map();
+      let meshes = 0;
+      let enabled = true;
+      root.traverse(mesh => {
+        if (!mesh.isMesh) return;
+        meshes++;
+        const attribute = mesh.geometry.getAttribute('color');
+        const original = mesh.material;
+        const list = Array.isArray(original) ? original : [original];
+        if (attribute && list.some(material => !material.vertexColors)) enabled = false;
+        for (const material of list) {
+          const key = material.color.getHexString();
+          if (!colors.has(key)) colors.set(key, material.color.clone());
+        }
+        if (attribute) {
+          for (let i = 0; i < attribute.count; i++) {
+            const rgb = [attribute.getX(i), attribute.getY(i), attribute.getZ(i)];
+            const key = rgb.map(value => value.toFixed(6)).join(',');
+            if (!colors.has(key)) colors.set(key, new THREE.Color().setRGB(...rgb, THREE.LinearSRGBColorSpace));
+          }
+        }
+        const unlit = list.map(material => new THREE.MeshBasicMaterial({ color: material.color.clone(), vertexColors: !!attribute, side: THREE.DoubleSide }));
+        materials.push({ mesh, original, unlit: Array.isArray(original) ? unlit : unlit[0] });
+      });
+      const bounds = new THREE.Box3().setFromObject(root);
+      const size = bounds.getSize(new THREE.Vector3());
+      const center = bounds.getCenter(new THREE.Vector3());
+      controls.target.copy(center);
+      const distance = Math.max(size.y, size.x / camera.aspect) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+      camera.position.copy(center).add(new THREE.Vector3(0, distance * 0.45, distance * 1.5 + size.z));
+      camera.lookAt(center);
+      document.getElementById('status').textContent = `${meshes} meshes · ${colors.size} exported colors`;
+      const palette = document.getElementById('palette');
+      for (const color of colors.values()) {
+        const item = document.createElement('span');
+        const swatch = document.createElement('span');
+        swatch.className = 'swatch';
+        swatch.style.backgroundColor = `#${color.getHexString()}`;
+        item.append(swatch, `#${color.getHexString()}`);
+        palette.append(item);
+      }
+      document.getElementById('unlit').addEventListener('change', event => {
+        materials.forEach(record => { record.mesh.material = event.target.checked ? record.unlit : record.original; });
+      });
+    } catch (error) {
+      document.getElementById('status').textContent = `Load failed: ${error.message}`;
+      console.error(error);
+    }
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+    renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+  </script>
+</body>
+</html>

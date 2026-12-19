@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Assignment 5 — Flower Bouquet</title>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: black; color: white; font: 14px system-ui; }
+    canvas { display: block; }
+    #caption { position: absolute; bottom: 14px; left: 14px; right: 14px; pointer-events: none; }
+    #status { color: #ddd; }
+    nav { position: absolute; top: 8px; left: 90px; }
+    a { color: #ddd; margin-right: 12px; }
+  </style>
+  <script type="importmap">
+    {"imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }}
+  </script>
+</head>
+<body>
+  <nav><a href="ar.html">AR</a><a href="webgpu.html">WebGPU</a></nav>
+  <div id="caption">Flower bouquet · Original PolyCam (left) / Blender edit (right)
+    <div id="status" role="status">Loading models…</div>
+  </div>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { AnaglyphEffect } from 'three/addons/effects/AnaglyphEffect.js';
+    import { VertexNormalsHelper } from 'three/addons/helpers/VertexNormalsHelper.js';
+    import Stats from 'three/addons/libs/stats.module.js';
+    import { Pane } from 'https://cdn.jsdelivr.net/npm/tweakpane@4.0.5/dist/tweakpane.min.js';
+
+    let renderer, scene, camera, controls, effect, stats;
+    const identity = new THREE.Quaternion(0, 0, 0, 1);
+    const halfTurn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+    const normalMaterial = new THREE.MeshNormalMaterial();
+    const models = {};
+    const status = document.getElementById('status');
+    window.SCENE = {
+      anaglyph: false, poly: null, blender: null, blender_helper: null,
+      rotate_poly: false, rotate_blender: false, blender_old_material: null,
+      do_rotate_poly() { this.rotate_poly = !this.rotate_poly; },
+      do_rotate_blender() { this.rotate_blender = !this.rotate_blender; },
+      change_material() {
+        if (!this.blender) return;
+        if (!this.blender_old_material) {
+          this.blender_old_material = [];
+          this.blender.traverse(object => {
+            if (!object.isMesh) return;
+            this.blender_old_material.push([object, object.material]);
+            object.material = normalMaterial;
+          });
+        } else {
+          for (const [mesh, material] of this.blender_old_material) mesh.material = material;
+          this.blender_old_material = null;
+        }
+      }
+    };
+
+    window.onload = async function () {
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 10000);
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      renderer.setSize(innerWidth, innerHeight);
+      document.body.appendChild(renderer.domElement);
+      effect = new AnaglyphEffect(renderer);
+      effect.setSize(innerWidth, innerHeight);
+      controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      camera.position.set(0, 3, 15);
+
+      const ambient = new THREE.AmbientLight(0xffffff, 1.5);
+      const light = new THREE.DirectionalLight(0xffffff, 3);
+      light.position.set(10, 20, 15);
+      scene.add(ambient, light);
+      stats = new Stats();
+      document.body.appendChild(stats.dom);
+
+      const pane = new Pane();
+      const sceneui = pane.addFolder({ title: 'Scene' });
+      sceneui.addBinding(window.SCENE, 'anaglyph');
+      for (const axis of ['x', 'y', 'z']) {
+        sceneui.addBinding(light.position, axis, { min: -100, max: 100, label: `Light ${axis.toUpperCase()}` });
+      }
+      sceneui.addBinding(light, 'intensity', { min: 0, max: 10, label: 'Intensity' });
+      const ambientUI = { color: '#ffffff' };
+      sceneui.addBinding(ambientUI, 'color', { label: 'Ambient color' }).on('change', e => ambient.color.set(e.value));
+      const polyui = pane.addFolder({ title: 'PolyCam Mesh' });
+      const blenderui = pane.addFolder({ title: 'Blender Mesh' });
+      const loader = new GLTFLoader();
+
+      async function loadModel(file, key, folder) {
+        const gltf = await loader.loadAsync(file);
+        const root = gltf.scene;
+        // Reset the exported object's quaternion and Blender's saved editing scale.
+        root.children.forEach(object => {
+          object.quaternion.copy(identity);
+          object.scale.setScalar(10);
+        });
+        const pivot = new THREE.Group();
+        pivot.add(root);
+        const bounds = new THREE.Box3().setFromObject(root);
+        root.position.sub(bounds.getCenter(new THREE.Vector3()));
+        const size = bounds.getSize(new THREE.Vector3());
+        scene.add(pivot);
+        models[key] = { pivot, size };
+        window.SCENE[key] = pivot;
+
+        folder.addButton({ title: 'rotate!' }).on('click', () => window.SCENE[`do_rotate_${key}`]());
+        if (key === 'poly') {
+          const appearance = { wireframe: false };
+          folder.addBinding(appearance, 'wireframe').on('change', e => {
+            root.traverse(object => {
+              if (object.isMesh) {
+                const materials = Array.isArray(object.material) ? object.material : [object.material];
+                materials.forEach(material => { material.wireframe = e.value; });
+              }
+            });
+          });
+        } else {
+          const helpers = new THREE.Group();
+          root.traverse(object => {
+            if (object.isMesh) helpers.add(new VertexNormalsHelper(object, 0.1, 0x4488ff));
+          });
+          helpers.visible = false;
+          scene.add(helpers);
+          window.SCENE.blender_helper = helpers;
+          folder.addBinding(helpers, 'visible', { label: 'Show normals!' });
+          folder.addButton({ title: 'Change Material!' }).on('click', () => window.SCENE.change_material());
+        }
+      }
+
+      addEventListener('resize', () => {
+        camera.aspect = innerWidth / innerHeight;
+        camera.updateProjectionMatrix();
+        effect.setSize(innerWidth, innerHeight);
+      });
+      animate();
+      const results = await Promise.allSettled([
+        loadModel('poly.glb', 'poly', polyui),
+        loadModel('blender.glb', 'blender', blenderui)
+      ]);
+      if (models.poly && models.blender) {
+        // Separate bounding spheres so the objects stay apart during a half turn.
+        const leftRadius = models.poly.size.length() / 2;
+        const rightRadius = models.blender.size.length() / 2;
+        const separation = leftRadius + rightRadius + 0.6;
+        models.poly.pivot.position.x = -separation / 2;
+        models.blender.pivot.position.x = separation / 2;
+        const bounds = new THREE.Box3().setFromObject(models.poly.pivot);
+        bounds.union(new THREE.Box3().setFromObject(models.blender.pivot));
+        const center = bounds.getCenter(new THREE.Vector3());
+        const size = bounds.getSize(new THREE.Vector3());
+        const verticalFov = THREE.MathUtils.degToRad(camera.fov);
+        const distance = Math.max(size.y / 2, size.x / (2 * camera.aspect)) / Math.tan(verticalFov / 2) + size.z / 2;
+        controls.target.copy(center);
+        camera.position.copy(center).add(new THREE.Vector3(0, size.y * 0.1, distance * 1.3));
+        camera.lookAt(center);
+      }
+      const failures = results.filter(result => result.status === 'rejected');
+      status.textContent = failures.length ? 'A model failed to load. Check the console and serve this folder over HTTP.' : 'Drag to orbit · Scroll to zoom · Use the panel to explore';
+      failures.forEach(result => console.error(result.reason));
+    };
+
+    function animate() {
+      requestAnimationFrame(animate);
+      for (const key of ['poly', 'blender']) {
+        const mesh = window.SCENE[key];
+        if (mesh) mesh.quaternion.slerp(window.SCENE[`rotate_${key}`] ? halfTurn : identity, 0.01);
+      }
+      scene.updateMatrixWorld(true);
+      const helpers = window.SCENE.blender_helper;
+      if (helpers?.visible) helpers.children.forEach(helper => helper.update());
+      controls.update();
+      if (window.SCENE.anaglyph) effect.render(scene, camera);
+      else renderer.render(scene, camera);
+      stats.update();
+    }
+  </script>
+</body>
+</html>
