@@ -1,0 +1,44 @@
+<html>
+  <head>
+    <meta charset="utf-8">
+    <title>CS460 Assignment 5 - WebGPU</title>
+    <style>
+      html, body {
+        background-color: #000;
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        overflow: hidden !important;
+      }
+      canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+        touch-action: none;
+      }
+    </style>
+    <script src="https://cdn.babylonjs.com/babylon.js"></script>
+    <script src="https://cdn.babylonjs.com/loaders/babylon.glTF2FileLoader.min.js"></script>
+  </head>
+  <body>
+    <canvas id="canvas"></canvas>
+    <script type="module">
+      const canvas = document.getElementById('canvas');
+
+      // start webgpu
+      let engine = new BABYLON.WebGPUEngine(canvas, { antialiasing: true });
+      await engine.initAsync();
+
+      const scene = new BABYLON.Scene(engine);
+
+      // load the polycam mesh
+      await BABYLON.SceneLoader.AppendAsync('', 'poly.glb', scene);
+
+      scene.createDefaultCameraOrLight(true, true, true);
+      scene.activeCamera.attachControl(canvas, true);
+
+      engine.runRenderLoop(() => scene.render());
+      addEventListener('resize', () => engine.resize());
+    </script>
+  </body>
+</html>

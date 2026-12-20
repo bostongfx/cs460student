@@ -1,0 +1,97 @@
+<html>
+  <head>
+    <meta charset="utf-8">
+    <title>CS460 Assignment 5 - WebGPU Bonus</title>
+    <style>
+      html, body {
+        background-color: #000;
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        overflow: hidden !important;
+      }
+      canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+        touch-action: none;
+      }
+    </style>
+    <script src="https://cdn.babylonjs.com/babylon.js"></script>
+    <script src="https://cdn.babylonjs.com/loaders/babylon.glTF2FileLoader.min.js"></script>
+  </head>
+  <body>
+    <canvas id="canvas"></canvas>
+    <script type="module">
+      import { Pane } from 'https://cdn.jsdelivr.net/npm/tweakpane@4.0.5/dist/tweakpane.min.js';
+
+      const canvas = document.getElementById('canvas');
+
+      // start webgpu
+      let engine = new BABYLON.WebGPUEngine(canvas, { antialiasing: true });
+      await engine.initAsync();
+
+      const scene = new BABYLON.Scene(engine);
+
+      // load the polycam mesh
+      await BABYLON.SceneLoader.AppendAsync('', 'poly.glb', scene);
+
+      scene.createDefaultCameraOrLight(true, true, true);
+      scene.activeCamera.attachControl(canvas, true);
+
+      // reflections for shiny surfaces
+      scene.environmentTexture = BABYLON.CubeTexture.CreateFromPrefilteredData(
+        'https://assets.babylonjs.com/environments/environmentSpecular.env', scene);
+
+      // only meshes that have geometry
+      const meshes = scene.meshes.filter(mesh => mesh.getTotalVertices() > 0);
+
+      // new material that keeps the scan texture
+      const newMaterial = new BABYLON.PBRMaterial('newMaterial', scene);
+      newMaterial.albedoTexture = meshes[0].material.albedoTexture;
+      newMaterial.metallic = 0.3;
+      newMaterial.roughness = 0.4;
+
+      newMaterial.clearCoat.isEnabled = true;
+      newMaterial.clearCoat.intensity = 0.8;
+      newMaterial.clearCoat.roughness = 0.1;
+
+      newMaterial.sheen.isEnabled = false;
+      newMaterial.sheen.intensity = 0.5;
+      newMaterial.sheen.color = new BABYLON.Color3(1, 0.4, 0.8);
+
+      newMaterial.iridescence.isEnabled = false;
+      newMaterial.iridescence.intensity = 1.0;
+
+      for (const mesh of meshes) {
+        mesh.material = newMaterial;
+      }
+
+      // ui
+      const pane = new Pane();
+
+      const materialFolder = pane.addFolder({title: 'Material'});
+      materialFolder.addBinding(newMaterial, 'metallic', {min:0, max:1});
+      materialFolder.addBinding(newMaterial, 'roughness', {min:0, max:1});
+      materialFolder.addBinding(newMaterial, 'environmentIntensity', {min:0, max:3, label:'reflections'});
+      materialFolder.addBinding(newMaterial, 'wireframe');
+
+      const clearCoatFolder = pane.addFolder({title: 'Clear Coat'});
+      clearCoatFolder.addBinding(newMaterial.clearCoat, 'isEnabled', {label:'on'});
+      clearCoatFolder.addBinding(newMaterial.clearCoat, 'intensity', {min:0, max:1});
+      clearCoatFolder.addBinding(newMaterial.clearCoat, 'roughness', {min:0, max:1});
+
+      const sheenFolder = pane.addFolder({title: 'Sheen'});
+      sheenFolder.addBinding(newMaterial.sheen, 'isEnabled', {label:'on'});
+      sheenFolder.addBinding(newMaterial.sheen, 'intensity', {min:0, max:1});
+      sheenFolder.addBinding(newMaterial.sheen, 'color', {color: {type: 'float'}});
+
+      const iridescenceFolder = pane.addFolder({title: 'Iridescence'});
+      iridescenceFolder.addBinding(newMaterial.iridescence, 'isEnabled', {label:'on'});
+      iridescenceFolder.addBinding(newMaterial.iridescence, 'intensity', {min:0, max:1});
+
+      engine.runRenderLoop(() => scene.render());
+      addEventListener('resize', () => engine.resize());
+    </script>
+  </body>
+</html>
