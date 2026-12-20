@@ -1,0 +1,229 @@
+<html>
+  <head>
+    <meta content="text/html;charset=utf-8" http-equiv="Content-Type">
+    <title>CS460 Assignment 5</title>
+    <style>
+      html, body {
+        background-color: #000;
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        overflow: hidden !important;
+      }
+    </style>
+
+    <script src="https://mrdoob.github.io/stats.js/build/stats.min.js"></script>
+
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <script type="module">
+      import * as THREE from 'three';
+      import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+      import { AnaglyphEffect } from 'three/addons/effects/AnaglyphEffect.js';
+      import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+      import { VertexNormalsHelper } from 'three/addons/helpers/VertexNormalsHelper.js';
+      import { Pane } from 'https://cdn.jsdelivr.net/npm/tweakpane@4.0.5/dist/tweakpane.min.js';
+
+      var renderer, controls, scene, camera, anaglyphEffect;
+      var directionalLight, ambientLight;
+      var loader, pane, stats;
+
+      // settings for the ui
+      window['SCENE'] = {
+        'anaglyph': false,
+
+        'poly': null,
+        'rotate_poly': false,
+        'do_rotate_poly': function() {
+          window['SCENE']['rotate_poly'] = !window['SCENE']['rotate_poly'];
+        },
+
+        'blender': null,
+        'blender_helper': null,
+        'rotate_blender': false,
+        'do_rotate_blender': function() {
+          window['SCENE']['rotate_blender'] = !window['SCENE']['rotate_blender'];
+        },
+
+        'blender_old_material': null,
+        'change_material': function() {
+          if (!window['SCENE']['blender_old_material']) {
+            window['SCENE']['blender_old_material'] = window['SCENE']['blender'].material.clone();
+            window['SCENE']['blender'].material = new THREE.MeshNormalMaterial();
+          } else {
+            window['SCENE']['blender'].material = window['SCENE']['blender_old_material'].clone();
+            window['SCENE']['blender_old_material'] = null;
+          }
+        }
+      };
+
+      window.onload = function() {
+
+        scene = new THREE.Scene();
+
+        var fieldOfView = 60;
+        var aspectRatio = window.innerWidth / window.innerHeight;
+        var zNear = 0.1;
+        var zFar = 10000;
+        camera = new THREE.PerspectiveCamera(fieldOfView, aspectRatio, zNear, zFar);
+        camera.position.set(0, 10, 0);
+
+        renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        anaglyphEffect = new AnaglyphEffect(renderer);
+        anaglyphEffect.setSize(window.innerWidth, window.innerHeight);
+
+        // stats widget
+        stats = new Stats();
+        document.body.appendChild(stats.domElement);
+
+        // lights
+        ambientLight = new THREE.AmbientLight();
+        scene.add(ambientLight);
+
+        directionalLight = new THREE.DirectionalLight(0xffffff, 3.0);
+        directionalLight.position.set(10, 100, 10);
+        scene.add(directionalLight);
+
+        controls = new OrbitControls(camera, renderer.domElement);
+
+        // scene panel
+        pane = new Pane();
+        var sceneFolder = pane.addFolder({title: 'Scene'});
+        sceneFolder.addBinding(window.SCENE, 'anaglyph');
+        sceneFolder.addBinding(directionalLight.position, 'x', {min:-100, max:100, label:'Light X'});
+        sceneFolder.addBinding(directionalLight.position, 'y', {min:-100, max:100, label:'Light Y'});
+        sceneFolder.addBinding(directionalLight.position, 'z', {min:-100, max:100, label:'Light Z'});
+        sceneFolder.addBinding(directionalLight, 'intensity', {min:0, max:10, label:'Intensity'});
+        sceneFolder.addBinding(ambientLight, 'color', {color: {type: 'float'}, label:'Ambient'});
+
+        loader = new GLTFLoader();
+
+        // load the polycam mesh
+        loader.load('poly.glb', function(gltf) {
+
+          var poly = gltf.scenes[0].children[0];
+          poly.scale.x = 10;
+          poly.scale.y = 10;
+          poly.scale.z = 10;
+
+          poly.quaternion.w = 1;
+          poly.quaternion.x = 0;
+          poly.quaternion.y = 0;
+          poly.quaternion.z = 0;
+
+          poly.translateX(5);
+
+          scene.add(gltf.scene);
+          window.SCENE.poly = poly;
+
+          // polycam panel
+          var polyFolder = pane.addFolder({title: 'PolyCam Mesh'});
+          polyFolder.addBinding(window.SCENE.poly.material, 'wireframe');
+          polyFolder.addButton({title:'rotate!'}).on('click', () => {
+            window.SCENE.do_rotate_poly();
+          });
+
+          // load the blender mesh
+          loader.load('edited.glb', function(gltf) {
+
+            var blender = gltf.scenes[0].children[0];
+            blender.scale.x = 10;
+            blender.scale.y = 10;
+            blender.scale.z = 10;
+
+            blender.quaternion.w = 1;
+            blender.quaternion.x = 0;
+            blender.quaternion.y = 0;
+            blender.quaternion.z = 0;
+
+            blender.translateX(-5);
+
+            scene.add(gltf.scene);
+            window.SCENE.blender = blender;
+
+            // normals helper
+            var normalsHelper = new VertexNormalsHelper(blender, 0.1, 'blue');
+            normalsHelper.visible = false;
+            scene.add(normalsHelper);
+            window.SCENE.blender_helper = normalsHelper;
+
+            // blender panel
+            var blenderFolder = pane.addFolder({title: 'Blender Mesh'});
+            blenderFolder.addBinding(normalsHelper, 'visible', {label:'Show normals!'});
+            blenderFolder.addButton({title:'Change Material!'}).on('click', () => {
+              window.SCENE.change_material();
+            });
+            blenderFolder.addButton({title:'rotate!'}).on('click', () => {
+              window.SCENE.do_rotate_blender();
+            });
+
+          });
+
+        });
+
+        // resize when the window changes
+        window.addEventListener('resize', function() {
+          camera.aspect = window.innerWidth / window.innerHeight;
+          camera.updateProjectionMatrix();
+          renderer.setSize(window.innerWidth, window.innerHeight);
+          anaglyphEffect.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+
+      };
+
+      function animate() {
+
+        requestAnimationFrame(animate);
+
+        controls.update();
+
+        // rotate the polycam mesh
+        if (window.SCENE.poly) {
+          var targetRotation = new THREE.Quaternion();
+          if (window.SCENE.rotate_poly) {
+            targetRotation.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+            window.SCENE.poly.quaternion.slerp(targetRotation, 0.01);
+          } else {
+            targetRotation.identity();
+            window.SCENE.poly.quaternion.slerp(targetRotation, 0.01);
+          }
+        }
+
+        // rotate the blender mesh
+        if (window.SCENE.blender) {
+          var targetRotation = new THREE.Quaternion();
+          if (window.SCENE.rotate_blender) {
+            targetRotation.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+            window.SCENE.blender.quaternion.slerp(targetRotation, 0.01);
+          } else {
+            targetRotation.identity();
+            window.SCENE.blender.quaternion.slerp(targetRotation, 0.01);
+          }
+          window.SCENE.blender_helper.update();
+        }
+
+        if (window.SCENE.anaglyph) {
+          anaglyphEffect.render(scene, camera);
+        } else {
+          renderer.render(scene, camera);
+        }
+
+        stats.update();
+
+      }
+    </script>
+  </body>
+</html>
