@@ -11,14 +11,14 @@ A YOLO model that finds malaria-related objects in microscope photos of thin blo
 The notebook loads the trained model, shows the test-set scores and draws its predictions on 6 sample photos,
 next to the microscopists' labels. In Colab, choose **Runtime → Run all** (about 2 minutes, no GPU needed, no retraining).
 
-## MALIS annotation tool (Phase 2)
+## MALIS annotation tool
 
 A web app where a researcher opens microscope photos, sees the model's boxes, corrects them and exports
 the result as YOLO TXT or JSON.
 
-**Try it online:** <https://serink123.github.io/cs460student/malis/>. Drop one or more photos onto the page
-(the `samples/images/` photos work well). The model runs in your browser, so photos never leave your computer;
-the first photo takes a few seconds while the model (about 4 MB compressed) and its runtime download.
+**Try it online:** <https://serink123.github.io/cs460student/malis/>. 
+Drop one or more photos onto the page
+(the `samples/images/` photos work well).
 
 **Run it on your own computer** (needs Node.js 20 or newer, no Python):
 
@@ -62,16 +62,31 @@ finds the same boxes as the Python model.
 
 ## Data used
 
-The model was trained on the 1,003 **Uganda thin-smear photos** (`Thin_Uganda`) from the
-[Lacuna Malaria Datasets](https://doi.org/10.7910/DVN/VEADSE) by the Makerere AI Lab (CC BY 4.0).
-They were taken with smartphones on a microscope at Kiruddu National Referral Hospital and labelled by its microscopists.
+The model was trained on the **Uganda thin-smear images** (`Thin_Uganda`) from the
+[Lacuna Malaria Datasets](https://dataverse.harvard.edu/dataset.xhtml?persistentId=doi:10.7910/DVN/VEADSE)
+by the Makerere AI Lab (Makerere University), published on Harvard Dataverse under CC BY 4.0
+(DOI [10.7910/DVN/VEADSE](https://doi.org/10.7910/DVN/VEADSE)). The 1,003 photos were taken with smartphones
+on a microscope at Kiruddu National Referral Hospital and labelled by the hospital's microscopists.
+See `DATASHEET_FOR_MALARIA_DATASETS-UGANDA.pdf`.
 
-The collection's two Ghana parts were left out:
+The Lacuna collection has four parts. Only the first one is used:
 
-- **Thick smears (Ghana):** the red cells are destroyed on purpose in this kind of slide, so the main class,
-  *Parasitized cell*, can't appear. They would need their own model.
-- **Thin smears (Ghana):** boxes go around the parasite only, not the whole infected cell, so the labels
-  don't match the Uganda ones.
+| Part | Smear | Used? |
+|---|---|---|
+| `Thin_Uganda` | thin | **Yes** |
+| `Thick_Ghana` | thick | No |
+| `Thin_Images_Ghana` | thin | No |
+
+There are no thick-smear images from Uganda. The other two parts were left out for these reasons:
+
+- **Thick smears (Ghana) are a different kind of slide.** A thick smear is a thick drop of blood in which
+  the red cells are destroyed (lysed) on purpose, so parasites and white cells lie on an open background.
+  There are no intact red cells, so the main class here, *Parasitized cell* (a red cell with a parasite inside),
+  cannot exist in those images. Mixing the two would teach the model two incompatible pictures of
+  "what a parasite looks like". Thick smears would need their own model.
+- **Thin smears (Ghana) are labelled differently.** Their boxes go around the parasite only, not around the
+  whole infected cell as in the Uganda labels, so the two sets of labels disagree. Their gametocyte labels
+  also looked unreliable.
 
 ## What the model detects
 
