@@ -1,0 +1,160 @@
+# Malaria Parasite Detection (Uganda Thin Smears)
+
+A YOLO model that finds malaria-related objects in microscope photos of thin blood smears.
+
+> This is a research experiment, not a medical tool. Its predictions must be checked by a person.
+
+## See it in action
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/serink123/malaria-detection-cs460/blob/main/colab_demo.ipynb)
+
+The notebook loads the trained model, shows the test-set scores and draws its predictions on 6 sample photos,
+next to the microscopists' labels. In Colab, choose **Runtime → Run all** (about 2 minutes, no GPU needed, no retraining).
+
+## MALIS annotation tool (Phase 2)
+
+A web app where a researcher opens microscope photos, sees the model's boxes, corrects them and exports
+the result as YOLO TXT or JSON.
+
+**Try it online:** <https://serink123.github.io/cs460student/malis/>. Drop one or more photos onto the page
+(the `samples/images/` photos work well). The model runs in your browser, so photos never leave your computer;
+the first photo takes a few seconds while the model (about 4 MB compressed) and its runtime download.
+
+**Run it on your own computer** (needs Node.js 20 or newer, no Python):
+
+```bash
+cd app/frontend
+npm install
+npm run dev        # then open http://localhost:5173
+```
+
+- **Boxes:** the model's boxes show their class and confidence. A slider per class hides boxes below a cutoff
+  (`H` shows all).
+- **Editing:** click to select, drag to move or resize, `1`–`4` to change class, `Del` to delete, `N` to draw a box.
+  `⌘Z` undoes. Scroll to zoom, drag or hold `Space` to pan.
+- **Export:** saves the boxes on screen as YOLO TXT (same format as the training labels) or JSON.
+- **Reopening:** *Import labels…* loads an export back. Edits are also autosaved in the browser.
+- **Display:** brightness, contrast, stain view (`S`), edges (`E`) and a heatmap of predictions (`M`).
+  These change only the screen, never the exports.
+
+### Computer graphics in the viewer
+
+The viewer is drawn with Three.js and custom GLSL shaders ([app/frontend/src/gl/](app/frontend/src/gl/)).
+
+| Concept | Where |
+|---|---|
+| Scene, orthographic camera, rendering on demand | `GLViewer.js`: one world unit = one image pixel; zoom and pan move the camera |
+| Transformations | screen ↔ image through the camera matrices (`unproject` / `project`); zoom about the cursor |
+| Textures | photo as a mipmapped texture; nearest-neighbour sampling in the shader above 200 % zoom to show true pixels |
+| Shaders | `shaders.js`: brightness/contrast/gamma, grayscale, colour deconvolution, colour map, edge and heat overlays |
+| Geometry, instancing | every box outline is one instance of a ring mesh, drawn in one call; the vertex shader keeps lines a constant width on screen |
+| Multi-pass rendering | render-to-texture: separable Gaussian blur (horizontal, then vertical) → unsharp mask, and Sobel edges |
+| Picking | colour-ID picking: boxes and handles drawn with their ID as colour into a 1×1 render target under the cursor |
+| Colour | optical density and Beer–Lambert stain separation with per-photo stain colours (`imageAnalysis.js`); contrast-limited histogram equalization; Okabe–Ito colour-blind-safe class colours; *inferno* colour map |
+| Information visualization | heatmap: one Gaussian per prediction, weighted by confidence, summed with additive blending into a half-float target |
+| Animation | eased camera fly-to (centre linear, zoom geometric) |
+
+#### How the model runs in the browser
+
+The trained model is converted to ONNX (`app/frontend/public/model/best.onnx`) and runs in the browser with
+[ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/). Photos are prepared exactly as in Python, so it
+finds the same boxes as the Python model.
+
+## Data used
+
+The model was trained on the 1,003 **Uganda thin-smear photos** (`Thin_Uganda`) from the
+[Lacuna Malaria Datasets](https://doi.org/10.7910/DVN/VEADSE) by the Makerere AI Lab (CC BY 4.0).
+They were taken with smartphones on a microscope at Kiruddu National Referral Hospital and labelled by its microscopists.
+
+The collection's two Ghana parts were left out:
+
+- **Thick smears (Ghana):** the red cells are destroyed on purpose in this kind of slide, so the main class,
+  *Parasitized cell*, can't appear. They would need their own model.
+- **Thin smears (Ghana):** boxes go around the parasite only, not the whole infected cell, so the labels
+  don't match the Uganda ones.
+
+## What the model detects
+
+| ID | Class |
+|---|---|
+| 0 | Trophozoite |
+| 1 | WBC (white blood cell) |
+| 2 | Parasitized cell |
+| 3 | Artifact |
+
+Test-set result: **mAP50 0.494**. It works well on Parasitized cell and reasonably on WBC, but it often misses Trophozoite and Artifact. Per-class scores are in `runs/baseline_test/eval_test.md`.
+
+## Use the trained model
+
+The final model is `runs/baseline/weights/best.pt`.
+
+```python
+from ultralytics import YOLO
+
+model = YOLO("runs/baseline/weights/best.pt")
+results = model.predict("my_photo.jpg", imgsz=1024, conf=0.25)
+```
+
+Always use `imgsz=1024` (the size it was trained at) and pass the whole photo, without cutting it into tiles.
+
+
+`Uganda/` and `dataset/` are not in the repo. You create them in "Train it yourself" below.
+
+## Train it yourself
+
+### 1. Set up Python
+
+Python 3.13 was used. Other recent versions should work.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+### 2. Get the data
+
+Download `Thin_Uganda.rar` (about 730 MB) from the
+[Lacuna Malaria Datasets page](https://dataverse.harvard.edu/dataset.xhtml?persistentId=doi:10.7910/DVN/VEADSE)
+and extract it into `Uganda/`. The photos are too large for this repository. They must end up here:
+
+```
+Uganda/Thin_Uganda/images/*.jpg
+Uganda/Thin_Uganda/Labels-CSV.csv
+```
+
+### 3. Prepare the dataset
+
+Run these in order from the project folder:
+
+```bash
+python scripts/rebuild_labels.py   # fix the labels (the original YOLO files are wrong)
+python scripts/check_labels.py     # optional: draw boxes on about 20 photos to check them by eye
+python scripts/split_dataset.py    # optional: split photos by session; the result is already saved in splits/
+python scripts/build_dataset.py    # build dataset/ and dataset/data.yaml
+```
+
+- Always run `build_dataset.py` on a new computer. It writes your own folder path into `dataset/data.yaml`, and training fails without it.
+- `build_dataset.py` deletes and rebuilds `dataset/` every time, so don't keep your own files in there.
+- `labels_fixed/` keeps the original 5 class IDs. `build_dataset.py` turns them into the 4 classes listed at the top.
+
+### 4. Train
+
+```bash
+yolo detect train model=yolo11n.pt data=dataset/data.yaml epochs=50 imgsz=1024 batch=8 device=mps seed=0 name=baseline project=runs
+```
+
+- `device=mps` is for Apple Silicon Macs. Use `device=0` for an NVIDIA GPU or `device=cpu` otherwise (CPU is very slow).
+- `yolo11n.pt` (the starting model) downloads automatically the first time.
+- Results are saved to `runs/baseline/`. If that folder already exists, Ultralytics names the new one `baseline2`.
+- Expect a test mAP50 close to 0.49. It won't match exactly, because GPU training varies a little between runs.
+
+### 5. Evaluate
+
+```bash
+python scripts/evaluate.py --model runs/baseline/weights/best.pt --split test --name baseline_test
+```
+
+It picks the device (NVIDIA GPU, Apple Silicon or CPU) automatically. Add `--device cpu` to force CPU.
+
+This writes `runs/baseline_test/eval_test.md` with per-class scores and a table that helps you choose confidence cutoffs.

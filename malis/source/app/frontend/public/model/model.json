@@ -1,0 +1,33 @@
+{
+  "imgsz": 1024,
+  "stride": 32,
+  "min_conf": 0.01,
+  "iou": 0.5,
+  "max_det": 1000,
+  "classes": [
+    {
+      "id": 0,
+      "name": "Trophozoite",
+      "color": "#d55e00",
+      "default_cutoff": 0.05
+    },
+    {
+      "id": 1,
+      "name": "WBC",
+      "color": "#0072b2",
+      "default_cutoff": 0.15
+    },
+    {
+      "id": 2,
+      "name": "Parasitized cell",
+      "color": "#009e73",
+      "default_cutoff": 0.25
+    },
+    {
+      "id": 3,
+      "name": "Artifact",
+      "color": "#e69f00",
+      "default_cutoff": 0.1
+    }
+  ]
+}

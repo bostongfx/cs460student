@@ -1,0 +1,11 @@
+ultralytics==8.4.221
+numpy
+pillow
+# Phase 2 annotation tool
+fastapi
+uvicorn[standard]
+python-multipart
+httpx
+# Exporting the model for the browser version (scripts/export_web_model.py)
+onnx
+onnxslim
