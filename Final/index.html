@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>CS460 Final Project - 3D Car Showroom</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background: black;
+      font-family: sans-serif;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    #title {
+      position: absolute;
+      left: 20px;
+      bottom: 20px;
+      color: white;
+      opacity: 0.85;
+      pointer-events: none;
+      letter-spacing: 2px;
+    }
+    #title h1 { margin: 0; font-weight: 300; font-size: 28px; }
+    #title p  { margin: 4px 0 0 0; font-size: 12px; opacity: 0.7; }
+    #loading {
+      position: absolute;
+      top: 50%;
+      width: 100%;
+      text-align: center;
+      color: white;
+      letter-spacing: 2px;
+    }
+  </style>
+  <script src="https://mrdoob.github.io/stats.js/build/stats.min.js"></script>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="loading">LOADING CAR... 0%</div>
+  <div id="title">
+    <h1>3D CAR SHOWROOM</h1>
+    <p>BMW M3 (G80) 6-SPEED MANUAL &middot; CS460 FINAL PROJECT &middot; JONATHAN CHERY</p>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { AnaglyphEffect } from 'three/addons/effects/AnaglyphEffect.js';
+    import { Pane } from 'https://cdn.jsdelivr.net/npm/tweakpane@4.0.5/dist/tweakpane.min.js';
+
+    var MODEL_FILE = 'DravitM3.glb';
+    var FALLBACK_FILE = 'ferrari.glb';
+    var CAR_LENGTH = 4.79;
+
+    var KNOWN_PARTS = {
+      paint:    ['Material.001'],
+      rims:     ['Material.003', 'Material.004'],
+      calipers: ['Material.009'],
+      leather:  ['Material.029'],
+      glass:    ['Material.026', 'Material.018']
+    };
+
+    var INTERIOR_BLACK = ['Material.030'];
+
+    var TEASER = new URLSearchParams(window.location.search).has('teaser');
+    var TEASER_PAINTS = ['Dravit Grey', 'Isle of Man Green', 'Portimao Blue', 'Sao Paulo Yellow', 'Toronto Red', 'Frozen Portimao Blue'];
+    var teaserTime = 0;
+
+    var renderer, scene, camera, controls, effect, stats, pane;
+    var ambientLight, light;
+    var turntable, carPivot;
+    var clock = new THREE.Clock();
+
+    var PAINTS = {
+      'Dravit Grey':            { color: '#4f5256', finish: 'Gloss' },
+      'Isle of Man Green':      { color: '#14503a', finish: 'Gloss' },
+      'Sao Paulo Yellow':       { color: '#e2bf14', finish: 'Gloss' },
+      'Toronto Red':            { color: '#9c0f1a', finish: 'Gloss' },
+      'Portimao Blue':          { color: '#1d4ea6', finish: 'Gloss' },
+      'Brooklyn Grey':          { color: '#7b8186', finish: 'Gloss' },
+      'Skyscraper Grey':        { color: '#9a9ea2', finish: 'Gloss' },
+      'Alpine White':           { color: '#eceeee', finish: 'Gloss' },
+      'Black Sapphire':         { color: '#0b0c12', finish: 'Gloss' },
+      'Frozen Portimao Blue':   { color: '#2a4f8c', finish: 'Matte' },
+      'Frozen Pure Grey':       { color: '#6e7175', finish: 'Matte' }
+    };
+
+    var FINISHES = {
+      'Gloss': { metalness: 0.7, roughness: 0.3,  clearcoat: 1.0 },
+      'Matte': { metalness: 0.4, roughness: 0.75, clearcoat: 0.0 }
+    };
+
+    var RIMS = {
+      'Black':  { color: '#0c0c0e', metalness: 0.6, roughness: 0.35 },
+      'Bronze': { color: '#8a6a3a', metalness: 1.0, roughness: 0.35 },
+      'Chrome': { color: '#f0f0f0', metalness: 1.0, roughness: 0.05 }
+    };
+
+    var CALIPERS = {
+      'M Red':    '#b5121b',
+      'M Blue':   '#1b4fa8',
+      'Black':    '#111111',
+      'M Carbon Ceramic Gold': '#c8a032'
+    };
+
+    var LEATHER = {
+      'Black':               '#141414',
+      'Kyalami Orange':      '#c4501d',
+      'Silverstone':         '#bab4a6',
+      'Yas Marina Blue':     '#1e4c78',
+      'Tartufo':             '#5a3a28'
+    };
+
+    var PRESETS = {
+      'Studio': {
+        background: 0x1b1f27, ambient: 0xffffff, ambientIntensity: 0.4,
+        light: 0xffffff, lightIntensity: 2.5, lightPos: [5, 8, 5],
+        exposure: 1.0, env: 1.0
+      },
+      'Sunset': {
+        background: 0x2b1810, ambient: 0xffa060, ambientIntensity: 0.3,
+        light: 0xff8040, lightIntensity: 3.5, lightPos: [-8, 2.5, 4],
+        exposure: 0.9, env: 0.6
+      },
+      'Night': {
+        background: 0x04060c, ambient: 0x4060ff, ambientIntensity: 0.15,
+        light: 0x9fb4ff, lightIntensity: 1.2, lightPos: [2, 10, -3],
+        exposure: 0.75, env: 0.3
+      }
+    };
+
+    var ROLE_PATTERNS = {
+      paint:   /paint|body|carpaint|exterior|karosserie/i,
+      rims:    /rim|alloy|wheel(?!.*(tire|tyre|rubber))/i,
+      calipers:/calip|brake/i,
+      leather: /leather|seat|upholst|alcantara/i,
+      glass:   /glass|window|windshield|windscreen/i
+    };
+    var ROLE_EXCLUDE = {
+      paint:   /glass|window|interior|seat|leather|tire|tyre|light|lamp|chrome|rubber|carpet|black_?plastic/i,
+      rims:    /tire|tyre|rubber|steering/i,
+      calipers:/light|lamp|disc|disk|rotor/i,
+      leather: /^$/,
+      glass:   /^$/
+    };
+
+    window['SCENE'] = {
+      'anaglyph': false,
+      'spin': true,
+      'spin_speed': 0.3,
+      'preset': 'Studio',
+      'reflections': true,
+
+      'car': null,
+      'car_box': null,
+      'materials': {},
+      'roles': { paint: [], rims: [], calipers: [], leather: [], glass: [] },
+      'mapping': { paint: '', rims: '', calipers: '', leather: '', glass: '' },
+
+      'paint_preset': 'Dravit Grey',
+      'paint': '#4f5256',
+      'finish': 'Gloss',
+      'rim_preset': 'Black',
+      'caliper_preset': 'M Red',
+      'caliper_color': '#b5121b',
+      'leather_preset': 'Kyalami Orange',
+      'leather_color': '#c4501d',
+      'glass_tint': 0.4,
+      'wireframe': false,
+
+      'interior': false,
+      'saved_view': null,
+
+      'my_car': function() {
+        var S = window['SCENE'];
+        S.paint_preset = 'Dravit Grey';   S.paint = PAINTS['Dravit Grey'].color;  S.finish = 'Gloss';
+        S.leather_preset = 'Kyalami Orange'; S.leather_color = LEATHER['Kyalami Orange'];
+        S.rim_preset = 'Black';
+        S.caliper_preset = 'M Red';       S.caliper_color = CALIPERS['M Red'];
+        applyAll();
+        pane.refresh();
+      },
+
+      'rotate_car': false,
+      'do_rotate_car': function() {
+        window['SCENE']['rotate_car'] = !window['SCENE']['rotate_car'];
+      }
+    };
+
+    window.onload = function() {
+
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setPixelRatio(window.devicePixelRatio);
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      document.body.appendChild(renderer.domElement);
+
+      effect = new AnaglyphEffect(renderer);
+      effect.setSize(window.innerWidth, window.innerHeight);
+
+      stats = new Stats();
+      document.body.appendChild(stats.domElement);
+
+      if (TEASER) {
+        stats.domElement.style.display = 'none';
+        document.getElementById('title').style.display = 'none';
+        document.getElementById('loading').style.display = 'none';
+        document.body.style.cursor = 'none';
+      }
+
+      scene = new THREE.Scene();
+      var pmrem = new THREE.PMREMGenerator(renderer);
+      scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.fog = new THREE.Fog(0x1b1f27, 10, 25);
+
+      camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.01, 10000);
+      camera.position.set(5.0, 1.8, -5.5);
+
+      controls = new OrbitControls(camera, renderer.domElement);
+      controls.target.set(0, 0.6, 0);
+      controls.enableDamping = true;
+      controls.minDistance = 3;
+      controls.maxDistance = 12;
+      controls.maxPolarAngle = THREE.MathUtils.degToRad(88);
+      controls.update();
+
+      ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+      scene.add(ambientLight);
+
+      light = new THREE.DirectionalLight(0xffffff, 2.5);
+      light.position.set(5, 8, 5);
+      light.castShadow = true;
+      light.shadow.mapSize.set(2048, 2048);
+      light.shadow.camera.left = -4;
+      light.shadow.camera.right = 4;
+      light.shadow.camera.top = 4;
+      light.shadow.camera.bottom = -4;
+      light.shadow.bias = -0.0005;
+      light.shadow.normalBias = 0.02;
+      scene.add(light);
+
+      var floor = new THREE.Mesh(
+        new THREE.CircleGeometry(30, 64),
+        new THREE.MeshStandardMaterial({ color: 0x111215, roughness: 0.6, metalness: 0.2 })
+      );
+      floor.rotation.x = -Math.PI / 2;
+      floor.receiveShadow = true;
+      scene.add(floor);
+
+      var grid = new THREE.GridHelper(40, 80, 0x333844, 0x22262e);
+      grid.position.y = 0.001;
+      grid.material.transparent = true;
+      grid.material.opacity = 0.35;
+      scene.add(grid);
+
+      turntable = new THREE.Group();
+      scene.add(turntable);
+
+      var disc = new THREE.Mesh(
+        new THREE.CylinderGeometry(3.2, 3.3, 0.08, 96),
+        new THREE.MeshStandardMaterial({ color: 0x2a2d33, metalness: 0.8, roughness: 0.25 })
+      );
+      disc.position.y = 0.04;
+      disc.receiveShadow = true;
+      turntable.add(disc);
+
+      var ring = new THREE.Mesh(
+        new THREE.TorusGeometry(3.25, 0.02, 8, 128),
+        new THREE.MeshBasicMaterial({ color: 0x3d7bff })
+      );
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.08;
+      turntable.add(ring);
+
+      carPivot = new THREE.Group();
+      carPivot.position.y = 0.08;
+      turntable.add(carPivot);
+
+      setupSceneUI();
+      if (TEASER) {
+        pane.hidden = true;
+        controls.enabled = false;
+        camera.position.set(4.6, 1.3, -4.9);
+        window.SCENE.spin_speed = 0.35;
+      }
+      applyPreset('Studio');
+      loadCar(MODEL_FILE, true);
+
+      window.addEventListener('resize', onResize);
+      animate();
+    };
+
+    function loadCar(file, allowFallback) {
+      var dracoLoader = new DRACOLoader();
+      dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/');
+
+      var loader = new GLTFLoader();
+      loader.setDRACOLoader(dracoLoader);
+
+      loader.load(file, function(gltf) {
+        setupCar(gltf.scene);
+      }, function(xhr) {
+        if (xhr.total && !TEASER) {
+          document.getElementById('loading').innerHTML =
+            'LOADING CAR... ' + Math.round(xhr.loaded / xhr.total * 100) + '%';
+        }
+      }, function(err) {
+        if (allowFallback) {
+          console.warn(file + ' not found, loading ' + FALLBACK_FILE + ' instead');
+          loadCar(FALLBACK_FILE, false);
+        } else {
+          document.getElementById('loading').innerHTML = 'COULD NOT LOAD THE CAR MODEL';
+        }
+      });
+    }
+
+    function setupCar(car) {
+
+      car.updateMatrixWorld(true);
+      var box = new THREE.Box3().setFromObject(car);
+      var size = box.getSize(new THREE.Vector3());
+      if (size.x > size.z) {
+        car.rotation.y = Math.PI / 2;
+        car.updateMatrixWorld(true);
+        box.setFromObject(car);
+        size = box.getSize(new THREE.Vector3());
+      }
+      var s = CAR_LENGTH / size.z;
+      car.scale.multiplyScalar(s);
+      car.updateMatrixWorld(true);
+      box.setFromObject(car);
+      var center = box.getCenter(new THREE.Vector3());
+      car.position.x -= center.x;
+      car.position.z -= center.z;
+      car.position.y -= box.min.y;
+      car.updateMatrixWorld(true);
+      window.SCENE.car_box = new THREE.Box3().setFromObject(car);
+
+      var materials = {};
+      car.traverse(function(o) {
+        if (!o.isMesh) return;
+        o.castShadow = true;
+        o.receiveShadow = true;
+        var mats = Array.isArray(o.material) ? o.material : [o.material];
+        mats.forEach(function(m, i) {
+          if (!m.name) m.name = (o.name || 'mesh') + '_mat' + i;
+          var key = m.name;
+          if (materials[key] && materials[key].material !== m) key = key + '_' + m.uuid.slice(0, 4);
+          if (!materials[key]) materials[key] = { material: m, meshes: [] };
+          materials[key].meshes.push(o.name || '');
+        });
+      });
+      window.SCENE.materials = materials;
+
+      var rimCopy = null;
+      KNOWN_PARTS.rims.forEach(function(key) {
+        if (!materials[key]) return;
+        var shared = materials[key].material;
+        car.traverse(function(o) {
+          if (!o.isMesh || o.material !== shared) return;
+          var bb = new THREE.Box3().setFromObject(o);
+          if (bb.max.y < 0.8) {
+            if (!rimCopy) { rimCopy = shared.clone(); rimCopy.name = 'Wheels'; }
+            o.material = rimCopy;
+          }
+        });
+      });
+      if (rimCopy) {
+        materials['Wheels'] = { material: rimCopy, meshes: [] };
+        KNOWN_PARTS.rims = ['Wheels'];
+      }
+
+      Object.keys(ROLE_PATTERNS).forEach(function(role) {
+        var known = KNOWN_PARTS[role].filter(function(k) { return materials[k]; });
+        if (known.length) {
+          window.SCENE.roles[role] = known;
+          window.SCENE.mapping[role] = known[0];
+          return;
+        }
+        var best = '', bestScore = 0;
+        Object.keys(materials).forEach(function(key) {
+          var text = key + ' ' + materials[key].meshes.join(' ');
+          if (ROLE_EXCLUDE[role].test(key)) return;
+          var score = 0;
+          if (ROLE_PATTERNS[role].test(key)) score += 10;
+          materials[key].meshes.forEach(function(n) { if (ROLE_PATTERNS[role].test(n)) score += 1; });
+          if (score > bestScore) { bestScore = score; best = key; }
+        });
+        window.SCENE.roles[role] = best ? [best] : [];
+        window.SCENE.mapping[role] = best;
+      });
+      console.log('Materials in model:', Object.keys(materials));
+      console.log('Auto-detected parts:', JSON.stringify(window.SCENE.roles));
+
+      INTERIOR_BLACK.forEach(function(key) {
+        if (!materials[key]) return;
+        var m = materials[key].material;
+        m.color.set(0x050505);
+        m.metalness = 0.2;
+        m.roughness = 0.15;
+        m.needsUpdate = true;
+      });
+
+      window.SCENE.car = car;
+      window.SCENE.roles.paint.forEach(upgradePaint);
+      carPivot.add(car);
+
+      document.getElementById('loading').style.display = 'none';
+      setupCarUI();
+      applyAll();
+    }
+
+    function upgradePaint(key) {
+      var entry = window.SCENE.materials[key];
+      if (!entry || entry.material.isMeshPhysicalMaterial) return;
+      var old = entry.material;
+      var phys = new THREE.MeshPhysicalMaterial();
+      THREE.MeshStandardMaterial.prototype.copy.call(phys, old);
+      phys.defines = { 'STANDARD': '', 'PHYSICAL': '' };
+      phys.clearcoat = 1.0;
+      phys.clearcoatRoughness = 0.05;
+      window.SCENE.car.traverse(function(o) {
+        if (!o.isMesh) return;
+        if (Array.isArray(o.material)) {
+          o.material = o.material.map(function(m) { return m === old ? phys : m; });
+        } else if (o.material === old) {
+          o.material = phys;
+        }
+      });
+      entry.material = phys;
+    }
+
+    function mats(role) {
+      return window.SCENE.roles[role]
+        .map(function(k) { return window.SCENE.materials[k]; })
+        .filter(Boolean)
+        .map(function(e) { return e.material; });
+    }
+
+    function applyPaint() {
+      var f = FINISHES[window.SCENE.finish];
+      mats('paint').forEach(function(m) {
+      if (m.map) m.map = null;
+      m.color.set(window.SCENE.paint);
+      m.metalness = f.metalness;
+      m.roughness = f.roughness;
+      if (m.isMeshPhysicalMaterial) m.clearcoat = f.clearcoat;
+      m.needsUpdate = true;
+      });
+    }
+    function applyColor(role, hex) {
+      mats(role).forEach(function(m) {
+        if (m.map) m.map = null;
+        m.color.set(hex);
+        m.needsUpdate = true;
+      });
+    }
+    function applyRims() {
+      var r = RIMS[window.SCENE.rim_preset];
+      mats('rims').forEach(function(m) {
+        if (m.map) m.map = null;
+        m.color.set(r.color);
+        m.metalness = r.metalness;
+        m.roughness = r.roughness;
+        m.needsUpdate = true;
+      });
+    }
+    function applyGlass() {
+      mats('glass').forEach(function(m) {
+      var t = window.SCENE.glass_tint;
+      m.transparent = true;
+      m.color.set(0x0a0d12);
+      m.metalness = 0.0;
+      m.roughness = 0.05;
+      m.opacity = 0.25 + t * 0.65;
+      m.depthWrite = false;
+      m.needsUpdate = true;
+      });
+    }
+    function applyAll() {
+      applyPaint();
+      applyRims();
+      applyColor('calipers', window.SCENE.caliper_color);
+      applyColor('leather', window.SCENE.leather_color);
+      applyGlass();
+      setWireframe(window.SCENE.wireframe);
+    }
+    function setWireframe(on) {
+      Object.keys(window.SCENE.materials).forEach(function(k) {
+        window.SCENE.materials[k].material.wireframe = on;
+      });
+    }
+
+    function applyPreset(name) {
+      var p = PRESETS[name];
+      scene.background = new THREE.Color(p.background);
+      scene.fog.color.set(p.background);
+      ambientLight.color.set(p.ambient);
+      ambientLight.intensity = p.ambientIntensity;
+      light.color.set(p.light);
+      light.intensity = p.lightIntensity;
+      light.position.set(p.lightPos[0], p.lightPos[1], p.lightPos[2]);
+      renderer.toneMappingExposure = p.exposure;
+      scene.environmentIntensity = window.SCENE.reflections ? p.env : 0;
+      if (pane) pane.refresh();
+    }
+
+    function toggleInterior() {
+      var S = window.SCENE;
+      if (!S.car) return;
+      S.interior = !S.interior;
+
+      if (S.interior) {
+        S.saved_view = { pos: camera.position.clone(), target: controls.target.clone(), spin: S.spin };
+        S.spin = false;
+
+        var b = S.car_box;
+        var h = b.max.y - b.min.y;
+        var eye = new THREE.Vector3(0, b.min.y + h * 0.7, 0);
+        carPivot.updateMatrixWorld(true);
+        carPivot.localToWorld(eye);
+        var ahead = new THREE.Vector3(0, b.min.y + h * 0.7, 1);
+        carPivot.localToWorld(ahead);
+        var dir = ahead.sub(eye).normalize();
+
+        controls.target.copy(eye);
+        camera.position.copy(eye).addScaledVector(dir, -0.05);
+        controls.minDistance = 0.01;
+        controls.maxDistance = 0.1;
+        controls.enableZoom = false;
+        controls.enablePan = false;
+        controls.maxPolarAngle = Math.PI;
+        controls.rotateSpeed = -0.4;
+        camera.fov = 70;
+      } else {
+        camera.position.copy(S.saved_view.pos);
+        controls.target.copy(S.saved_view.target);
+        S.spin = S.saved_view.spin;
+        controls.minDistance = 3;
+        controls.maxDistance = 12;
+        controls.enableZoom = true;
+        controls.enablePan = true;
+        controls.maxPolarAngle = THREE.MathUtils.degToRad(88);
+        controls.rotateSpeed = 1.0;
+        camera.fov = 40;
+      }
+      camera.updateProjectionMatrix();
+      controls.update();
+      interiorButton.title = S.interior ? 'Exit Interior' : 'Interior';
+      pane.refresh();
+    }
+    var interiorButton;
+
+    function setupSceneUI() {
+      pane = new Pane({ title: 'M3 Configurator' });
+
+      var sceneui = pane.addFolder({ title: 'Scene', expanded: false });
+      sceneui.addBinding(window.SCENE, 'preset', {
+        label: 'Lighting',
+        options: { Studio: 'Studio', Sunset: 'Sunset', Night: 'Night' }
+      }).on('change', function(ev) { applyPreset(ev.value); });
+      sceneui.addBinding(window.SCENE, 'reflections', { label: 'Reflections' })
+        .on('change', function() { applyPreset(window.SCENE.preset); });
+      sceneui.addBinding(light.position, 'x', { min: -15, max: 15, label: 'Light X' });
+      sceneui.addBinding(light.position, 'y', { min: 0.5, max: 15, label: 'Light Y' });
+      sceneui.addBinding(light.position, 'z', { min: -15, max: 15, label: 'Light Z' });
+      sceneui.addBinding(light, 'intensity', { min: 0, max: 6, label: 'Light Intensity' });
+      sceneui.addBinding(window.SCENE, 'anaglyph', { label: 'Anaglyph 3D' });
+      sceneui.addBinding(window.SCENE, 'spin', { label: 'Turntable' });
+      sceneui.addBinding(window.SCENE, 'spin_speed', { min: 0, max: 2, label: 'Spin Speed' });
+    }
+
+    function optionsOf(obj) {
+      var o = {};
+      Object.keys(obj).forEach(function(k) { o[k] = k; });
+      return o;
+    }
+
+    function setupCarUI() {
+      var S = window.SCENE;
+
+      pane.addButton({ title: 'My M3 (Dravit Grey / Kyalami Orange)' }).on('click', S.my_car);
+
+      var ext = pane.addFolder({ title: 'Exterior' });
+      ext.addBinding(S, 'paint_preset', { label: 'Paint', options: optionsOf(PAINTS) })
+        .on('change', function(ev) {
+          S.paint = PAINTS[ev.value].color;
+          S.finish = PAINTS[ev.value].finish;
+          applyPaint();
+          pane.refresh();
+        });
+      ext.addBinding(S, 'paint', { label: 'Custom Color' }).on('change', applyPaint);
+      ext.addBinding(S, 'finish', { label: 'Finish', options: { Gloss: 'Gloss', 'Matte (Frozen)': 'Matte' } })
+        .on('change', applyPaint);
+      ext.addBinding(S, 'rim_preset', { label: 'Wheels', options: optionsOf(RIMS) })
+        .on('change', applyRims);
+      ext.addBinding(S, 'caliper_preset', { label: 'Calipers', options: optionsOf(CALIPERS) })
+        .on('change', function(ev) { S.caliper_color = CALIPERS[ev.value]; applyColor('calipers', S.caliper_color); pane.refresh(); });
+      ext.addBinding(S, 'glass_tint', { label: 'Window Tint', min: 0, max: 1 }).on('change', applyGlass);
+
+      var int = pane.addFolder({ title: 'Interior' });
+      int.addBinding(S, 'leather_preset', { label: 'Bucket Seats', options: optionsOf(LEATHER) })
+        .on('change', function(ev) { S.leather_color = LEATHER[ev.value]; applyColor('leather', S.leather_color); pane.refresh(); });
+      int.addBinding(S, 'leather_color', { label: 'Custom Color' })
+        .on('change', function(ev) { applyColor('leather', ev.value); });
+      interiorButton = int.addButton({ title: 'Interior' });
+      interiorButton.on('click', toggleInterior);
+
+      var carui = pane.addFolder({ title: 'Car' });
+      carui.addBinding(S, 'wireframe', { label: 'Wireframe' })
+        .on('change', function(ev) { setWireframe(ev.value); });
+      carui.addButton({ title: 'rotate 180!' }).on('click', function() { S.do_rotate_car(); });
+
+      var names = { '(none)': '' };
+      Object.keys(S.materials).sort().forEach(function(k) { names[k] = k; });
+      var parts = pane.addFolder({ title: 'Part Mapping', expanded: false });
+      ['paint', 'rims', 'calipers', 'leather', 'glass'].forEach(function(role) {
+        parts.addBinding(S.mapping, role, { options: names }).on('change', function(ev) {
+          S.roles[role] = ev.value ? [ev.value] : [];
+          if (role === 'paint') S.roles.paint.forEach(upgradePaint);
+          applyAll();
+        });
+      });
+    }
+
+    function onResize() {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      effect.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    var q180 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+    var qIdentity = new THREE.Quaternion();
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      var dt = Math.min(clock.getDelta(), 0.1);
+
+      if (window.SCENE.spin) {
+        turntable.rotation.y += window.SCENE.spin_speed * dt;
+      }
+
+      if (window.SCENE.car && !window.SCENE.interior) {
+        var target = window.SCENE.rotate_car ? q180 : qIdentity;
+        carPivot.quaternion.slerp(target, 1 - Math.pow(0.02, dt));
+      }
+
+      if (TEASER && window.SCENE.car) {
+        teaserTime += dt;
+        var name = TEASER_PAINTS[Math.floor(teaserTime / 2.5) % TEASER_PAINTS.length];
+        var paintGoal = PAINTS[name];
+        var f = FINISHES[paintGoal.finish];
+        var k = 1 - Math.pow(0.05, dt);
+        var goal = new THREE.Color(paintGoal.color);
+        mats('paint').forEach(function(m) {
+          m.color.lerp(goal, k);
+          m.metalness += (f.metalness - m.metalness) * k;
+          m.roughness += (f.roughness - m.roughness) * k;
+          if (m.isMeshPhysicalMaterial) m.clearcoat += (f.clearcoat - m.clearcoat) * k;
+        });
+      }
+
+      controls.update();
+
+      if (window.SCENE.anaglyph) {
+        effect.render(scene, camera);
+      } else {
+        renderer.render(scene, camera);
+      }
+
+      stats.update();
+    }
+  </script>
+</body>
+</html>
